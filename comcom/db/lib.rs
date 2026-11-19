@@ -13,7 +13,7 @@ mod normalize;
 
 /// Parses the entries of a compile_commands.json file or fragment, exactly as
 /// written. [`Db::normalize`] turns them into a [`Db`].
-fn parse_entries(json: &str) -> Result<Vec<Entry>> {
+pub fn parse_entries(json: &str) -> Result<Vec<Entry>> {
   let raw: Vec<RawEntry> = serde_json::from_str(json).into_diagnostic()?;
   raw.into_iter().map(Entry::try_from).collect()
 }

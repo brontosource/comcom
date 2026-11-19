@@ -1,3 +1,6 @@
+//! Drives the `ninja` program for the backends whose builds run on it: plain
+//! Ninja, Meson, and CMake's Ninja generator.
+
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -5,6 +8,7 @@ use std::process::Command;
 use std::process::Stdio;
 
 use db::Db;
+use db::Entry;
 use miette::bail;
 use miette::Context;
 use miette::IntoDiagnostic;
@@ -13,22 +17,54 @@ use output::advise;
 use output::warn;
 use semver::SemVer;
 
-use crate::cmake::generator::run_build;
-use crate::cmake::generator::Generator;
+use crate::run::run_build;
 
-/// The `Ninja` generator. Holds the `ninja` program CMake configured.
-pub(super) struct Ninja {
-  ninja: PathBuf,
+/// Which outputs of a Ninja build are generated files that compiles may need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Generated {
+  /// The outputs of custom commands (rules `CUSTOM_COMMAND` and
+  /// `CUSTOM_COMMAND_DEP`), as CMake and Meson write them.
+  CustomCommands,
+  /// The outputs of any rule but `phony`, for Ninja files whose rules have no
+  /// conventional names.
+  AnyRule,
 }
 
-impl Generator for Ninja {
-  fn refresh(&self, build_dir: &Path) -> Result<()> {
-    self.build(build_dir, &["build.ninja".to_string()])
+/// A `ninja` program and how to tell the generated files of its builds.
+pub(crate) struct Ninja {
+  ninja: PathBuf,
+  generated: Generated,
+}
+
+impl Ninja {
+  pub(crate) fn new(ninja: PathBuf, generated: Generated) -> Ninja {
+    Ninja { ninja, generated }
   }
 
-  fn build_generated_inputs(&self, build_dir: &Path, db: &Db) -> Result<()> {
+  /// Has Ninja regenerate `build.ninja` if it is out of date, so that what it
+  /// describes (and anything written alongside it) is current. Does nothing
+  /// when no build statement produces `build.ninja`.
+  pub(crate) fn refresh(&self, build_dir: &Path) -> Result<()> {
+    let targets = self.run(build_dir, &["-t", "targets", "all"])?;
+    let regenerates = targets
+      .lines()
+      .filter_map(|l| l.rsplit_once(": "))
+      .any(|(path, rule)| path == "build.ninja" && rule.trim() != "phony");
+    if regenerates {
+      self.build(build_dir, &["build.ninja".to_string()])?;
+    }
+    Ok(())
+  }
+
+  /// Builds the generated files (such as headers) that compilations in `db`
+  /// need.
+  pub(crate) fn build_generated_inputs(
+    &self,
+    build_dir: &Path,
+    db: &Db,
+  ) -> Result<()> {
     if self.supports_inputs_query() {
-      advise("Building generated files (via cmake - ninja)");
+      advise("Building generated files (via ninja)");
       self.build_only_generated(build_dir, db)
     } else {
       advise(
@@ -38,11 +74,15 @@ impl Generator for Ninja {
       self.build_all(build_dir)
     }
   }
-}
 
-impl Ninja {
-  pub(super) fn new(ninja: PathBuf) -> Ninja {
-    Ninja { ninja }
+  /// The commands of every build statement in `build_dir`, as `ninja -t
+  /// compdb -x` reports them: response files are expanded, and nothing is
+  /// built.
+  pub(crate) fn compdb(&self, build_dir: &Path) -> Result<Vec<Entry>> {
+    let json = self.run(build_dir, &["-t", "compdb", "-x"])?;
+    db::parse_entries(&json).with_context(|| {
+      format!("While parsing `{} -t compdb`", self.ninja.display())
+    })
   }
 
   /// Builds `targets` (in chunks, to stay under ARG_MAX), doing nothing when
@@ -152,7 +192,8 @@ impl Ninja {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
   }
 
-  /// Custom-command outputs among the transitive inputs of `objects`.
+  /// Generated files (see [`Generated`]) among the transitive inputs of
+  /// `objects`.
   /// `targets_all` is the output of `ninja -t targets all` for the same Ninja
   /// file.
   ///
@@ -160,9 +201,9 @@ impl Ninja {
   /// it lists every transitive input, including implicit and order-only ones
   /// (verified on Ninja 1.13.2 against a CMake build, where the generated
   /// header is reached only through an order-only phony), unescaped and
-  /// NUL-separated. Intersecting with the `CUSTOM_COMMAND` outputs from `-t
-  /// targets all` leaves the generated files. Custom targets that nothing
-  /// compiles depend on are never reachable, so they are not returned. This
+  /// NUL-separated. Intersecting with the generated outputs from `-t targets
+  /// all` leaves the generated files. Custom targets that nothing compiles
+  /// depend on are never reachable, so they are not returned. This
   /// is simpler than walking `-t query` and needs no visited set. Objects go
   /// in chunks so huge projects stay under ARG_MAX.
   fn generated_deps<'a>(
@@ -174,7 +215,7 @@ impl Ninja {
     if objects.is_empty() {
       return Ok(Vec::new());
     }
-    let custom = custom_outputs(targets_all);
+    let generated = generated_outputs(targets_all, self.generated);
     let mut found = BTreeSet::new();
     for chunk in chunk_by_len(objects, MAX_ARGS_BYTES) {
       let mut args = vec!["-t", "inputs", "-E", "-0"];
@@ -183,7 +224,7 @@ impl Ninja {
       found.extend(
         split_inputs(&inputs)
           .into_iter()
-          .filter(|i| custom.contains(*i))
+          .filter(|i| generated.contains(*i))
           .map(String::from),
       );
     }
@@ -191,16 +232,21 @@ impl Ninja {
   }
 }
 
-/// The paths a custom command builds, from the `(path, rule)` pairs of `ninja
-/// -t targets all`.
-fn custom_outputs<'a>(
+/// The generated files, from the `(path, rule)` pairs of `ninja -t targets
+/// all`.
+fn generated_outputs<'a>(
   targets_all: impl Iterator<Item = (&'a str, &'a str)>,
+  generated: Generated,
 ) -> BTreeSet<String> {
   targets_all
     .filter_map(|(path, rule)| {
-      let custom =
-        matches!(rule.trim(), "CUSTOM_COMMAND" | "CUSTOM_COMMAND_DEP");
-      (custom && !path.is_empty()).then(|| path.to_string())
+      let is_generated = match (generated, rule.trim()) {
+        (Generated::CustomCommands, rule) => {
+          matches!(rule, "CUSTOM_COMMAND" | "CUSTOM_COMMAND_DEP")
+        }
+        (Generated::AnyRule, rule) => rule != "phony",
+      };
+      (is_generated && !path.is_empty()).then(|| path.to_string())
     })
     .collect()
 }
@@ -283,22 +329,33 @@ fn relative_to_any(path: &Path, roots: &[PathBuf]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-  use db::Entry;
-
   use super::*;
 
+  const TARGETS: [(&str, &str); 5] = [
+    ("gen.h", "CUSTOM_COMMAND"),
+    ("x.h", "CUSTOM_COMMAND_DEP"),
+    ("lib.o", "CXX_COMPILER__lib_Debug"),
+    ("build.ninja", "RERUN_CMAKE"),
+    ("all", "phony"),
+  ];
+
+  fn set(items: &[&str]) -> BTreeSet<String> {
+    items.iter().map(|s| s.to_string()).collect()
+  }
+
   #[test]
-  fn custom_outputs_keeps_only_custom_commands() {
-    let targets = [
-      ("gen.h", "CUSTOM_COMMAND"),
-      ("x.h", "CUSTOM_COMMAND_DEP"),
-      ("lib.o", "CXX_COMPILER__lib_Debug"),
-      ("build.ninja", "RERUN_CMAKE"),
-      ("all", "phony"),
-    ];
+  fn generated_outputs_of_custom_commands() {
     assert_eq!(
-      custom_outputs(targets.into_iter()),
-      BTreeSet::from(["gen.h".to_string(), "x.h".to_string()])
+      generated_outputs(TARGETS.into_iter(), Generated::CustomCommands),
+      set(&["gen.h", "x.h"])
+    );
+  }
+
+  #[test]
+  fn generated_outputs_of_any_rule() {
+    assert_eq!(
+      generated_outputs(TARGETS.into_iter(), Generated::AnyRule),
+      set(&["build.ninja", "gen.h", "lib.o", "x.h"])
     );
   }
 

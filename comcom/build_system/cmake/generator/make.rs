@@ -6,8 +6,8 @@ use db::Db;
 use miette::Result;
 use output::advise;
 
-use crate::cmake::generator::run_build;
 use crate::cmake::generator::Generator;
+use crate::run::run_build;
 
 /// The `Unix Makefiles` generator. Holds the `make` program CMake configured.
 pub(super) struct Make {
@@ -64,12 +64,7 @@ mod tests {
   /// thread starts a process meanwhile, since that process briefly inherits
   /// the open file.
   fn fake(name: &str) -> Make {
-    Make::new(
-      std::env::current_dir()
-        .unwrap()
-        .join("comcom/build_system/cmake/generator/testdata")
-        .join(name),
-    )
+    Make::new(crate::testdata("cmake/generator/testdata").join(name))
   }
 
   /// A build directory for `fake_make.sh`, which records its arguments there.

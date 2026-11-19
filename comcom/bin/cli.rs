@@ -4,6 +4,7 @@ use std::path::Path;
 use build_system::bazel::Bazel;
 use build_system::cmake::Cmake;
 use build_system::make::Make;
+use build_system::ninja::Ninja;
 use build_system::BuildSystem;
 use clap::Parser;
 use clap::Subcommand;
@@ -14,6 +15,7 @@ use crate::bazel;
 use crate::cmake;
 use crate::common::CommonArgs;
 use crate::make;
+use crate::ninja;
 use crate::trace;
 
 /// Produces compile_commands.json for a build. Without a subcommand, attempts
@@ -38,6 +40,8 @@ pub(crate) enum Cmd {
   /// Run a `make` build and snapshot the compile commands it runs (Linux
   /// only).
   Make(make::Args),
+  /// Snapshot the compile commands in a build.ninja.
+  Ninja(ninja::Args),
   /// Run a build command and snapshot the compile commands it runs (Linux
   /// only). Replaces the output, backing up an existing one as `<output>.bak`.
   /// Note that tracing will only find the compile commands that actually run
@@ -55,7 +59,7 @@ struct Detectable {
   command: fn(CommonArgs) -> Cmd,
 }
 
-const DETECTABLE: [Detectable; 3] = [
+const DETECTABLE: [Detectable; 4] = [
   Detectable {
     name: "bazel",
     detect: Bazel::exists_in,
@@ -73,6 +77,11 @@ const DETECTABLE: [Detectable; 3] = [
     // we simply don't detect make if we would have detected cmake.
     detect: |path| Make::exists_in(path) && !Cmake::exists_in(path),
     command: |common| Cmd::Make(make::Args::with_defaults(common)),
+  },
+  Detectable {
+    name: "ninja",
+    detect: Ninja::exists_in,
+    command: |common| Cmd::Ninja(ninja::Args::with_defaults(common)),
   },
 ];
 
@@ -260,6 +269,15 @@ mod tests {
   fn prefer_cmake_to_make() {
     let Cmd::Cmake(a) = detect(&["CMakeLists.txt", "Makefile"]).unwrap() else {
       panic!("not cmake");
+    };
+    assert!(a.build_dir.is_none());
+    assert_eq!(a.common.output, Some(PathBuf::from("x.json")));
+  }
+
+  #[test]
+  fn detects_ninja() {
+    let Cmd::Ninja(a) = detect(&["build.ninja"]).unwrap() else {
+      panic!("not ninja");
     };
     assert!(a.build_dir.is_none());
     assert_eq!(a.common.output, Some(PathBuf::from("x.json")));

@@ -10,7 +10,7 @@ use db::Db;
 use miette::Result;
 
 #[cfg(target_os = "linux")]
-use crate::ptrace::warnings::Warnings;
+use crate::warnings::Warnings;
 use crate::BuildSystem;
 
 pub struct Custom {

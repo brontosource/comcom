@@ -14,10 +14,10 @@ use miette::bail;
 use miette::miette;
 use miette::Result;
 
-use super::classify::Exec;
+use super::analyze::Exec;
 use super::pid;
 use super::pid::Pid;
-use super::warnings::Warnings;
+use crate::warnings::Warnings;
 
 /// What a traced command ran.
 #[derive(Debug)]
@@ -85,7 +85,7 @@ impl Tracer {
       current: HashMap::new(),
       started: HashSet::new(),
       root_status: None,
-      problems: Warnings::new(),
+      problems: Warnings::default(),
       let_go: HashSet::new(),
     }
   }

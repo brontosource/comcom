@@ -1,12 +1,17 @@
-//! Turns the programs a build ran into compile commands, and notes anything
-//! that keeps those commands from being complete.
+//! Turns the programs a traced build ran into compile commands, and notes
+//! anything that keeps those commands from being complete.
 
 use std::path::Path;
 use std::path::PathBuf;
 
-use db::Entry;
-
-use super::warnings::Warnings;
+use crate::classify::compile;
+use crate::classify::file_name;
+use crate::classify::is_compiler;
+use crate::classify::kind;
+use crate::classify::wrapped;
+use crate::classify::Analysis;
+use crate::classify::Compile;
+use crate::classify::Kind;
 
 /// One program a traced build started.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,17 +26,11 @@ pub struct Exec {
   pub exe: PathBuf,
 }
 
-/// The compile commands found in a build, and why they might be incomplete.
-#[derive(Debug, Default, PartialEq)]
-pub struct Analysis {
-  pub entries: Vec<Entry>,
-  pub warnings: Warnings,
-}
-
 /// The compile commands among `execs` (in the order they ran), and warnings
 /// for anything that may have compiled without leaving a command we can see.
 pub fn analyze(execs: &[Exec]) -> Analysis {
-  let kinds: Vec<Kind> = execs.iter().map(kind).collect();
+  let kinds: Vec<Kind> =
+    execs.iter().map(|e| kind(&e.argv, Some(&e.exe))).collect();
   let ancestors =
     |i: usize| std::iter::successors(execs[i].parent, |&p| execs[p].parent);
 
@@ -99,94 +98,6 @@ pub fn analyze(execs: &[Exec]) -> Analysis {
   analysis
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-  /// A compiler driver, such as `gcc` or `clang`.
-  Compiler,
-  /// A compiler wrapper such as `ccache`. It may produce the output without
-  /// running a compiler, so its own command is the one to record.
-  Wrapper,
-  /// A stage a compiler driver runs, such as GCC's `cc1` or `clang -cc1`.
-  Stage,
-  Other,
-}
-
-const WRAPPERS: &[&str] =
-  &["ccache", "sccache", "distcc", "icecc", "buildcache"];
-const STAGES: &[&str] = &["cc1", "cc1plus", "cc1obj", "cc1objplus"];
-/// Compiler drivers. Besides the usual ones, these include Clang-based drivers
-/// that some vendors ship under names of their own.
-const COMPILERS: &[&str] = &[
-  "gcc",
-  "g++",
-  "cc",
-  "c++",
-  "clang",
-  "clang++",
-  "icx",
-  "icpx",
-  "armclang",
-  "amdclang",
-  "amdclang++",
-  "xlclang++",
-];
-
-fn kind(e: &Exec) -> Kind {
-  let exe = file_name(&e.exe);
-  let arg0 = e.argv.first().map_or("", |a| file_name(Path::new(a)));
-  if WRAPPERS.contains(&exe) || WRAPPERS.contains(&arg0) {
-    Kind::Wrapper
-  } else if STAGES.contains(&exe) {
-    Kind::Stage
-  } else if is_compiler(exe) || is_compiler(arg0) {
-    match e.argv.get(1).map(String::as_str) {
-      Some("-cc1" | "-cc1as") => Kind::Stage,
-      _ => Kind::Compiler,
-    }
-  } else {
-    Kind::Other
-  }
-}
-
-fn file_name(path: &Path) -> &str {
-  path.file_name().and_then(|n| n.to_str()).unwrap_or("")
-}
-
-/// Whether `name` names a C or C++ compiler driver, possibly with a target
-/// prefix (`aarch64-linux-gnu-gcc`) or a version suffix (`clang-19`).
-fn is_compiler(name: &str) -> bool {
-  let name = match name.rsplit_once('-') {
-    Some((base, version))
-      if !version.is_empty()
-        && version.chars().all(|c| c.is_ascii_digit() || c == '.') =>
-    {
-      base
-    }
-    _ => name,
-  };
-  COMPILERS.iter().any(|c| {
-    name == *c
-      || name
-        .strip_suffix(c)
-        .is_some_and(|prefix| prefix.ends_with('-'))
-  })
-}
-
-/// The compile command a wrapper runs: its own arguments when it is installed
-/// under the compiler's name, else the arguments after its name. `None` for
-/// the wrapper's own commands, such as `ccache -s`.
-fn wrapped(argv: &[String]) -> Option<&[String]> {
-  let arg0 = argv.first().map_or("", |a| file_name(Path::new(a)));
-  if !WRAPPERS.contains(&arg0) {
-    return Some(argv);
-  }
-  let rest = &argv[1..];
-  match rest.first() {
-    Some(first) if !first.starts_with('-') => Some(rest),
-    _ => None,
-  }
-}
-
 /// Whether `argv` runs some program that is given a compile command, as a
 /// wrapper does.
 fn looks_like_wrapper(argv: &[String]) -> bool {
@@ -200,135 +111,10 @@ fn looks_like_wrapper(argv: &[String]) -> bool {
   })
 }
 
-enum Compile {
-  Entries(Vec<Entry>),
-  /// Some arguments are in a response file, so the sources are unknown.
-  ResponseFile,
-  None,
-}
-
-/// Options whose value is the next argument.
-const TAKES_VALUE: &[&str] = &[
-  "-o",
-  "-I",
-  "-D",
-  "-U",
-  "-include",
-  "-imacros",
-  "-isystem",
-  "-iquote",
-  "-idirafter",
-  "-iprefix",
-  "-iwithprefix",
-  "-iwithprefixbefore",
-  "-isysroot",
-  "-imultilib",
-  "-MF",
-  "-MT",
-  "-MQ",
-  "-MJ",
-  "-Xclang",
-  "-Xlinker",
-  "-Xpreprocessor",
-  "-Xassembler",
-  "-mllvm",
-  "-L",
-  "-l",
-  "-T",
-  "-u",
-  "-e",
-  "-z",
-  "-B",
-  "-F",
-  "-arch",
-  "-target",
-  "-framework",
-  "-aux-info",
-  "-dumpbase",
-  "-dumpdir",
-  "--param",
-  "--sysroot",
-];
-
-/// Options after which the compiler does not compile.
-const NO_COMPILE: [&str; 4] = ["-E", "-M", "-MM", "-fsyntax-only"];
-
-const SOURCE_EXTENSIONS: [&str; 10] =
-  ["c", "cc", "cp", "cpp", "CPP", "cxx", "c++", "C", "m", "mm"];
-const SOURCE_LANGUAGES: [&str; 4] =
-  ["c", "c++", "objective-c", "objective-c++"];
-
-/// The entries for the compiler command `argv` run in `cwd`: one per source,
-/// each with the other sources left out of its arguments.
-fn compile(argv: &[String], cwd: &Path) -> Compile {
-  let mut sources = Vec::new();
-  let mut output = None;
-  let mut compile_only = false;
-  let mut response_file = false;
-  // The language set by `-x`: `None` before any, or after `-x none`.
-  let mut language: Option<&str> = None;
-  let mut i = 1;
-  while i < argv.len() {
-    let arg = argv[i].as_str();
-    if NO_COMPILE.contains(&arg) {
-      return Compile::None;
-    }
-    if arg == "-x" {
-      language = argv.get(i + 1).map(String::as_str).filter(|l| *l != "none");
-      i += 2;
-      continue;
-    }
-    if TAKES_VALUE.contains(&arg) {
-      if arg == "-o" {
-        output = argv.get(i + 1);
-      }
-      i += 2;
-      continue;
-    }
-    if arg == "-c" || arg == "-S" {
-      compile_only = true;
-    } else if arg.starts_with('@') {
-      response_file = true;
-    } else if !arg.starts_with('-') {
-      let is_source = match language {
-        Some(l) => SOURCE_LANGUAGES.contains(&l),
-        None => Path::new(arg)
-          .extension()
-          .and_then(|x| x.to_str())
-          .is_some_and(|x| SOURCE_EXTENSIONS.contains(&x)),
-      };
-      if is_source {
-        sources.push(i);
-      }
-    }
-    i += 1;
-  }
-  if sources.is_empty() && response_file {
-    return Compile::ResponseFile;
-  }
-  let output = output
-    .filter(|_| compile_only && sources.len() == 1)
-    .map(PathBuf::from);
-  Compile::Entries(
-    sources
-      .iter()
-      .map(|&s| Entry {
-        directory: cwd.to_path_buf(),
-        file: PathBuf::from(&argv[s]),
-        arguments: argv
-          .iter()
-          .enumerate()
-          .filter(|(j, _)| *j == s || !sources.contains(j))
-          .map(|(_, a)| a.clone())
-          .collect(),
-        output: output.clone(),
-      })
-      .collect(),
-  )
-}
-
 #[cfg(test)]
 mod tests {
+  use db::Entry;
+
   use super::*;
 
   fn exec(parent: Option<usize>, argv: &[&str]) -> Exec {

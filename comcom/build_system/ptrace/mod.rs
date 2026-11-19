@@ -2,13 +2,11 @@
 //! macOS, System Integrity Protection makes this approach infeasible.
 
 #[cfg(any(target_os = "linux", test))]
-pub(crate) mod classify;
+pub(crate) mod analyze;
 #[cfg(target_os = "linux")]
 mod pid;
 #[cfg(target_os = "linux")]
 pub(crate) mod trace;
-#[cfg(any(target_os = "linux", test))]
-pub(crate) mod warnings;
 
 /// Runs `cmd` to completion under `ptrace` and returns the compilations it ran,
 /// along with warnings about any that may be missing.
@@ -16,7 +14,7 @@ pub(crate) mod warnings;
 pub(crate) fn snapshot(
   cmd: std::process::Command,
   tool_name: &str,
-) -> miette::Result<(db::Db, warnings::Warnings)> {
+) -> miette::Result<(db::Db, crate::warnings::Warnings)> {
   let traced = trace::run(cmd)?;
   if !traced.status.success() {
     miette::bail!(
@@ -33,7 +31,7 @@ pub(crate) fn snapshot(
       argv.join(" ")
     ));
   }
-  let analysis = classify::analyze(&traced.execs);
+  let analysis = analyze::analyze(&traced.execs);
   warnings.extend(analysis.warnings);
   Ok((db::Db::normalize(analysis.entries)?, warnings))
 }

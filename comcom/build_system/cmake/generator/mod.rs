@@ -2,20 +2,16 @@
 
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
-use std::process::Stdio;
 
 use db::Db;
-use miette::bail;
 use miette::miette;
-use miette::Context;
-use miette::IntoDiagnostic;
 use miette::Result;
 
 use super::Cache;
+use crate::ninja::tool::Generated;
+use crate::ninja::tool::Ninja;
 
 mod make;
-mod ninja;
 
 pub(super) trait Generator {
   /// Has the build tool re-run CMake if its inputs changed since the last
@@ -31,8 +27,9 @@ pub(super) trait Generator {
 pub(super) fn from_cache(cache: &Cache) -> Result<Box<dyn Generator>> {
   let name: String = cache.require("CMAKE_GENERATOR")?;
   match name.as_str() {
-    "Ninja" => Ok(Box::new(ninja::Ninja::new(
+    "Ninja" => Ok(Box::new(Ninja::new(
       cache.require::<PathBuf>("CMAKE_MAKE_PROGRAM")?,
+      Generated::CustomCommands,
     ))),
     "Unix Makefiles" => Ok(Box::new(make::Make::new(
       cache.require::<PathBuf>("CMAKE_MAKE_PROGRAM")?,
@@ -45,21 +42,14 @@ pub(super) fn from_cache(cache: &Cache) -> Result<Box<dyn Generator>> {
   }
 }
 
-/// Runs the build tool `cmd` (named `tool` in errors) with its stdout sent to
-/// comcom's stderr, so comcom's own stdout stays empty.
-fn run_build(cmd: &mut Command, tool: &str) -> Result<()> {
-  let status = cmd
-    .stdin(Stdio::null())
-    .stdout(std::io::stderr())
-    .status()
-    .into_diagnostic()
-    .with_context(|| {
-      format!("Failed to run {}", Path::new(cmd.get_program()).display())
-    })?;
-  if !status.success() {
-    bail!("{tool} build failed ({})", crate::exit::describe(status));
+impl Generator for Ninja {
+  fn refresh(&self, build_dir: &Path) -> Result<()> {
+    Ninja::refresh(self, build_dir)
   }
-  Ok(())
+
+  fn build_generated_inputs(&self, build_dir: &Path, db: &Db) -> Result<()> {
+    Ninja::build_generated_inputs(self, build_dir, db)
+  }
 }
 
 #[cfg(test)]
