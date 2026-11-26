@@ -187,6 +187,27 @@ mod tests {
   }
 
   #[test]
+  fn changed_is_repeatable_and_single_valued() {
+    let Some(Cmd::Bazel(a)) =
+      Cli::try_parse(&["comcom", "bazel", "--changed", "a.h", "//foo/..."])
+        .unwrap()
+        .cmd
+    else {
+      panic!("not bazel");
+    };
+    assert_eq!(a.common.changed, [PathBuf::from("a.h")]);
+    assert_eq!(a.patterns, ["//foo/..."]);
+  }
+
+  #[test]
+  fn changed_works_without_subcommand() {
+    let cli =
+      Cli::try_parse(&["comcom", "--changed", "a.h", "-o", "x.json"]).unwrap();
+    assert!(cli.cmd.is_none());
+    assert_eq!(cli.common.changed, [PathBuf::from("a.h")]);
+  }
+
+  #[test]
   fn common_flags_go_after_the_subcommand() {
     assert!(Cli::try_parse(&["comcom", "--check", "cmake"]).is_err());
   }

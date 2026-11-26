@@ -5,11 +5,13 @@ package(default_visibility = ["//visibility:public"])
 rust_library(
     name = "db",
     srcs = [
+        "depend.rs",
         "entry.rs",
         "lib.rs",
         "normalize.rs",
     ],
     deps = [
+        "//comcom/output",
         "@crates//:miette",
         "@crates//:serde",
         "@crates//:serde_json",

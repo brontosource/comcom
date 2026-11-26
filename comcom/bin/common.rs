@@ -1,3 +1,4 @@
+use std::io::BufRead;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -24,9 +25,60 @@ pub(crate) struct CommonArgs {
   /// Do not write; exit 1 if the output file is out of date.
   #[arg(long)]
   pub(crate) check: bool,
+  /// Keep only the compile commands affected by FILE: its own compile, and
+  /// every compile that includes it. Repeatable; `-` reads newline-separated
+  /// paths from stdin. Requires -o. Runs each compile command with -M in
+  /// comcom's environment; pass --build-deps so generated headers exist.
+  #[arg(long, value_name = "FILE")]
+  pub(crate) changed: Vec<PathBuf>,
 }
 
 impl CommonArgs {
+  /// Returns the files passed to `--changed`. If `-` is passed, reads non-blank
+  /// lines from `stdin`. Returns an error if `--changed` is specified without
+  /// `-o`/`--output`. Returns `Ok(None)` if `--changed` is not specified at
+  /// all.
+  pub(crate) fn changed_files(
+    &self,
+    mut stdin: impl BufRead,
+  ) -> Result<Option<Vec<PathBuf>>> {
+    if self.changed.is_empty() {
+      return Ok(None);
+    }
+    if self.output.is_none() {
+      bail!(
+        help =
+          "Write the subset to its own file, e.g. `-o changed_commands.json`",
+        "--changed requires -o"
+      );
+    }
+    let mut from_stdin: Option<Vec<PathBuf>> = None;
+    let mut files = Vec::new();
+    for path in &self.changed {
+      if path != Path::new("-") {
+        files.push(path.clone());
+        continue;
+      }
+      if from_stdin.is_none() {
+        let mut text = String::new();
+        stdin
+          .read_to_string(&mut text)
+          .into_diagnostic()
+          .context("cannot read the changed files from stdin")?;
+        from_stdin = Some(
+          text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(PathBuf::from)
+            .collect(),
+        );
+      }
+      files.extend(from_stdin.iter().flatten().cloned());
+    }
+    Ok(Some(files))
+  }
+
   fn output_path(&self) -> Result<PathBuf> {
     Ok(
       current_dir()?.join(
@@ -172,8 +224,63 @@ mod tests {
       build_deps: false,
       output: Some(out.clone()),
       check,
+      changed: Vec::new(),
     };
     (t, out, args)
+  }
+
+  fn common(args: &[&str]) -> CommonArgs {
+    let mut argv = vec!["comcom", "cmake"];
+    argv.extend(args);
+    match crate::cli::Cli::try_parse(&argv).unwrap() {
+      crate::cli::Cli { cmd: Some(crate::cli::Cmd::Cmake(a)), .. } => a.common,
+      _ => panic!("not cmake"),
+    }
+  }
+
+  fn changed(args: &[&str], stdin: &str) -> Result<Option<Vec<PathBuf>>> {
+    common(args).changed_files(stdin.as_bytes())
+  }
+
+  fn paths(items: &[&str]) -> Vec<PathBuf> {
+    items.iter().map(PathBuf::from).collect()
+  }
+
+  #[test]
+  fn changed_absent_is_none() {
+    assert_eq!(changed(&["-o", "x.json"], "").unwrap(), None);
+  }
+
+  #[test]
+  fn changed_requires_output() {
+    let e = format!("{:?}", changed(&["--changed", "a.h"], "").unwrap_err());
+    assert!(e.contains("--changed requires -o"), "{e}");
+  }
+
+  #[test]
+  fn changed_reads_stdin_for_dash() {
+    let args = [
+      "--changed",
+      "a.h",
+      "--changed",
+      "-",
+      "--changed",
+      "b.h",
+      "-o",
+      "x.json",
+    ];
+    assert_eq!(
+      changed(&args, "x.h\n\n y.h \n").unwrap(),
+      Some(paths(&["a.h", "x.h", "y.h", "b.h"]))
+    );
+  }
+
+  #[test]
+  fn changed_empty_stdin_is_empty_list() {
+    assert_eq!(
+      changed(&["--changed", "-", "-o", "x.json"], "").unwrap(),
+      Some(Vec::new())
+    );
   }
 
   fn bak(out: &Path) -> PathBuf {
