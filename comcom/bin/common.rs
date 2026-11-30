@@ -107,7 +107,9 @@ impl CommonArgs {
 }
 
 /// Moves `path` to `<path>.bak` if it exists and does not already hold
-/// `contents`.
+/// `contents`. If backing up the file failed returns an error. Otherwise,
+/// on success optionally returns a warning to display explaining what
+/// backing up occurred.
 fn back_up(path: &Path, contents: &str) -> Result<Option<String>> {
   let Ok(metadata) = path.symlink_metadata() else {
     return Ok(None);
