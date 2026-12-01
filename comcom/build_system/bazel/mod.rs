@@ -82,6 +82,8 @@ impl Bazel {
   /// Builds the generated files (such as headers) the compiles need.
   fn build_compilation_inputs(&self) -> Result<()> {
     let mut cmd = self.command("build");
+    // Despite the name of this flag value, it's tested upstream, widely relied
+    // upon, and unlikely to change. Thanks, Hyrum!
     cmd
       .arg("--output_groups=compilation_prerequisites_INTERNAL_")
       .args(self.flags())
