@@ -9,6 +9,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Jobs only read the repository unless they ask for more.
+permissions:
+  contents: read
+
 jobs:
   # Formats the code. On a PR from a branch in this repo, any fixes are pushed
   # to the PR as a new commit. On PRs from forks, the job fails if anything
@@ -60,3 +64,33 @@ jobs:
           repository-cache: true
       - name: bazel test
         run: bazel test -c ${{ matrix.mode }} --test_output=errors //...
+
+  # Builds with cargo, catching breakage the Bazel diff tests can't see, such
+  # as code relying on a crate feature only Bazel's shared crate hub enables.
+  # The rules_rust wrapper runs the cargo that MODULE.bazel pins, so both
+  # builds share one toolchain.
+  cargo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          # This job fetches only the toolchain. Saving would race the test
+          # jobs and could store a repository cache without the crates.
+          cache-save: false
+      # Bazel's repository cache stores archives by hash, not as a cargo registry,
+      # so cargo keeps its own.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          # Cargo.toml's rust-version tracks the toolchain MODULE.bazel pins.
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: cargo build
+        run: bazel run @rules_rust//tools/upstream_wrapper:cargo -- build --locked
