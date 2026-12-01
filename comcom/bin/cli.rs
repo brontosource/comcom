@@ -3,6 +3,7 @@ use std::path::Path;
 
 use build_system::bazel::Bazel;
 use build_system::cmake::Cmake;
+use build_system::make::Make;
 use build_system::BuildSystem;
 use clap::Parser;
 use clap::Subcommand;
@@ -48,15 +49,31 @@ pub(crate) enum Cmd {
 /// A build system `comcom` can detect: its subcommand name, whether a
 /// directory is the root of a project using it, and the subcommand to run for
 /// it, with its defaults and the given common flags.
-type Detectable = (&'static str, fn(&Path) -> bool, fn(CommonArgs) -> Cmd);
+struct Detectable {
+  name: &'static str,
+  detect: fn(&Path) -> bool,
+  command: fn(CommonArgs) -> Cmd,
+}
 
-const DETECTABLE: [Detectable; 2] = [
-  ("bazel", Bazel::exists_in, |common| {
-    Cmd::Bazel(bazel::Args::with_defaults(common))
-  }),
-  ("cmake", Cmake::exists_in, |common| {
-    Cmd::Cmake(cmake::Args::with_defaults(common))
-  }),
+const DETECTABLE: [Detectable; 3] = [
+  Detectable {
+    name: "bazel",
+    detect: Bazel::exists_in,
+    command: |common| Cmd::Bazel(bazel::Args::with_defaults(common)),
+  },
+  Detectable {
+    name: "cmake",
+    detect: Cmake::exists_in,
+    command: |common| Cmd::Cmake(cmake::Args::with_defaults(common)),
+  },
+  Detectable {
+    name: "make",
+    // CMake can leave Makefile's behind, so we want to rank make's precedence
+    // below that of CMake. Rather than adding a separate precedence field,
+    // we simply don't detect make if we would have detected cmake.
+    detect: |path| Make::exists_in(path) && !Cmake::exists_in(path),
+    command: |common| Cmd::Make(make::Args::with_defaults(common)),
+  },
 ];
 
 impl Cmd {
@@ -65,7 +82,7 @@ impl Cmd {
   pub(crate) fn detect(root: &Path, common: CommonArgs) -> Result<Cmd> {
     let mut found: Vec<&Detectable> = DETECTABLE
       .iter()
-      .filter(|(_, exists_in, _)| exists_in(root))
+      .filter(|Detectable { detect, .. }| detect(root))
       .collect();
     match found.len() {
       0 => Err(miette!(
@@ -74,9 +91,9 @@ impl Cmd {
         "no supported build system found in {}",
         root.display()
       )),
-      1 => Ok((found.remove(0).2)(common)),
+      1 => Ok((found.remove(0).command)(common)),
       _ => {
-        let names: Vec<&str> = found.iter().map(|(name, ..)| *name).collect();
+        let names: Vec<&str> = found.iter().map(|d| d.name).collect();
         Err(miette!(
           help = format!("Pass one, e.g. `comcom {}`", names[0]),
           "found several build systems in {}: {}",
@@ -210,8 +227,27 @@ mod tests {
   }
 
   #[test]
+  fn detects_make() {
+    let Cmd::Make(a) = detect(&["Makefile"]).unwrap() else {
+      panic!("not make");
+    };
+    assert!(a.make.is_none());
+    assert_eq!(a.common.output, Some(PathBuf::from("x.json")));
+  }
+
+  #[test]
+  fn prefer_cmake_to_make() {
+    let Cmd::Cmake(a) = detect(&["CMakeLists.txt", "Makefile"]).unwrap() else {
+      panic!("not cmake");
+    };
+    assert!(a.build_dir.is_none());
+    assert_eq!(a.common.output, Some(PathBuf::from("x.json")));
+  }
+
+  #[test]
   fn detects_none() {
-    let Err(e) = detect(&["Makefile"]) else {
+    // scons is unsupported
+    let Err(e) = detect(&["SConstruct"]) else {
       panic!("detected a build system");
     };
     let e = format!("{e:?}");

@@ -21,6 +21,11 @@ pub(crate) struct Args {
 }
 
 impl Args {
+  /// The arguments of a bare `comcom make`, with `common` flags.
+  pub(crate) fn with_defaults(common: CommonArgs) -> Args {
+    Args { common, make: None, make_args: vec![] }
+  }
+
   pub(crate) fn build_system(&self) -> Result<Box<dyn BuildSystem>> {
     Ok(Box::new(self.make_system()?))
   }
