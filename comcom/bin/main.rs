@@ -27,23 +27,31 @@ fn run(cli: cli::Cli) -> Result<()> {
     Some(cmd) => cmd,
     None => cli::Cmd::detect(&common::current_dir()?, cli.common)?,
   };
-  let (build_system, common) = match &cmd {
-    cli::Cmd::Bazel(args) => (args.build_system()?, &args.common),
-    cli::Cmd::Cmake(args) => (args.build_system()?, &args.common),
-    cli::Cmd::Make(args) => (args.build_system()?, &args.common),
-    cli::Cmd::Trace(args) => {
-      // Traced builds record only the compilations that were run. If a build
-      // system doesn't run a compilation because it was already cached, we may
-      // miss pre-existing compilations. As such, we don't want to delete
-      // an existing output file. Doing so with a caching build system would
-      // mean that runing `comcom` twice would result in an empty
-      // `compile_commands.json` file.
-      return args
-        .common
-        .finish_with_backup(args.build_system()?.generate()?);
-    }
+  let (build_system, common, backup) = match &cmd {
+    cli::Cmd::Bazel(args) => (args.build_system()?, &args.common, false),
+    cli::Cmd::Cmake(args) => (args.build_system()?, &args.common, false),
+    cli::Cmd::Make(args) => (args.build_system()?, &args.common, false),
+    // Traced builds record only the compilations that were run. If a build
+    // system doesn't run a compilation because it was already cached, we may
+    // miss pre-existing compilations. As such, we don't want to delete
+    // an existing output file. Doing so with a caching build system would
+    // mean that runing `comcom` twice would result in an empty
+    // `compile_commands.json` file.
+    cli::Cmd::Trace(args) => (args.build_system()?, &args.common, true),
   };
-  common.finish(build_system.generate()?)
+
+  // Read changed files before generating, so a bad `--changed` fails before any
+  // resources are spent on build runs.
+  let db = match common.changed_files(std::io::stdin().lock())? {
+    Some(changed_files) => build_system.generate()?.depends_on(changed_files),
+    None => build_system.generate()?,
+  };
+
+  if backup {
+    common.finish_with_backup(db)
+  } else {
+    common.finish(db)
+  }
 }
 
 fn initialize_miette() {

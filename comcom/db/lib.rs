@@ -8,7 +8,7 @@ use serde::Serialize;
 mod entry;
 pub use entry::Entry;
 use entry::RawEntry;
-
+mod depend;
 mod normalize;
 
 /// Parses the entries of a compile_commands.json file or fragment, exactly as
@@ -60,6 +60,12 @@ impl Db {
 
   pub fn is_empty(&self) -> bool {
     self.0.is_empty()
+  }
+
+  /// Keeps only the entries for which `keep` is true. Order is kept, so the
+  /// database stays normalized.
+  pub fn retain(&mut self, keep: impl FnMut(&Entry) -> bool) {
+    self.0.retain(keep);
   }
 
   pub fn render(&self) -> Result<String> {
@@ -151,6 +157,16 @@ mod tests {
     assert_eq!(m, Db::merge([db(&[y]), db(&[x])]));
     assert_eq!(m.entries()[0].file, PathBuf::from("a.cc"));
   }
+  #[test]
+  fn retain_keeps_order_and_drops_rejected() {
+    let mut d =
+      db(&[entry("a.c", "a.o"), entry("b.c", "b.o"), entry("c.c", "c.o")]);
+    d.retain(|e| e.file != PathBuf::from("b.c"));
+    assert_eq!(d, db(&[entry("a.c", "a.o"), entry("c.c", "c.o")]));
+    let files: Vec<_> = d.entries().iter().map(|e| e.file.clone()).collect();
+    assert_eq!(files, [PathBuf::from("a.c"), PathBuf::from("c.c")]);
+  }
+
   #[test]
   fn render_empty_is_brackets() {
     assert_eq!(Db::new().render().unwrap(), "[]\n");
