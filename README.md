@@ -34,7 +34,7 @@ For full usage information, run `comcom --help`.
 There are already several existing generators out there, and many build systems
 do this for you automatically. If you use a single build system that already
 supports compile-commands generation (e.g., CMake), it may be simpler to use that. 
-However, we has use cases significantly broader than this.
+However, we have use cases significantly broader than this.
 
 ### Uniformity across build systems
 
