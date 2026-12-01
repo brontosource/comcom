@@ -8,18 +8,31 @@ static analysis tools such as `bronto-refactor`, `clang-tidy`, or `iwyu`.
 ## Installation
 
 As of December 2026, the only supported installation mechanism is to build from
-source.
+source, with either bazel or cargo.
 
-### Build from source
+### With bazel
 
-To build from source, you will need a working bazel installation that is at
-least as new as the version listed in our [.bazelversion](./.bazelversion).
+You will need a working bazel installation that is at least as new as the
+version listed in our [.bazelversion](./.bazelversion).
 
 ```
 git clone https://github.com/brontosource/comcom.git --depth=1
 cd comcom
 bazel build -c opt //comcom/bin:comcom
 ```
+
+The binary is then at `bazel-bin/comcom/bin/comcom`.
+
+### With cargo
+
+You will need a Rust toolchain at least as new as the `rust-version` in our
+[Cargo.toml](./Cargo.toml).
+
+```
+cargo install --locked --git https://github.com/brontosource/comcom.git comcom
+```
+
+The binary is then in cargo's bin directory, `~/.cargo/bin` by default.
 
 ## Usage
 
