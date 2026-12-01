@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+rust_binary(
+    name = "cargo_gen",
+    srcs = ["cargo_gen.rs"],
+    deps = [
+        "@crates//:clap",
+        "@crates//:miette",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:starlark_syntax",
+    ],
+)
+
+rust_test(
+    name = "cargo_gen_test",
+    size = "small",
+    crate = ":cargo_gen",
+)

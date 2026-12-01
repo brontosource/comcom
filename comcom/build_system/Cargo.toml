@@ -1,0 +1,31 @@
+# @generated from Bazel BUILD files by //tools/cargo. Do not edit.
+
+[package]
+name = "comcom-build-system"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+name = "build_system"
+path = "lib.rs"
+
+[dependencies]
+db.workspace = true
+libc.workspace = true
+miette.workspace = true
+output.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

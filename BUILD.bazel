@@ -1,0 +1,8 @@
+load("//tools/cargo:defs.bzl", "cargo_workspace")
+
+cargo_workspace(
+    name = "cargo",
+    include = ["comcom/**"],
+    license = "MIT",
+    repository = "https://github.com/brontosource/comcom",
+)

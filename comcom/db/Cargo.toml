@@ -1,0 +1,28 @@
+# @generated from Bazel BUILD files by //tools/cargo. Do not edit.
+
+[package]
+name = "comcom-db"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+name = "db"
+path = "lib.rs"
+
+[dependencies]
+miette.workspace = true
+output.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

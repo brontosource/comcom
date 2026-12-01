@@ -1,7 +1,11 @@
 """Development module for comcom: builds the CLI and runs its tests."""
 
-module(name = "comcom_dev")
+module(
+    name = "comcom_dev",
+    version = "0.1.0",
+)
 
+bazel_dep(name = "bazel_lib", version = "3.8.0")
 bazel_dep(name = "rules_rust", version = "0.75.0")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
@@ -47,3 +51,15 @@ crate.spec(
 )
 crate.from_specs()
 use_repo(crate, "crates")
+
+# Only //tools/cargo, which regenerates this repo's Cargo files, uses these.
+# As dev dependencies, they stay out of every module that depends on comcom.
+crate_dev = use_extension(
+    "@rules_rust//crate_universe:extensions.bzl",
+    "crate",
+    dev_dependency = True,
+)
+crate_dev.spec(
+    package = "starlark_syntax",
+    version = "0.14",
+)

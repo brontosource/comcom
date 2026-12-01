@@ -1,0 +1,28 @@
+# @generated from Bazel BUILD files by //tools/cargo. Do not edit.
+
+[package]
+name = "comcom"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "comcom"
+path = "main.rs"
+
+[dependencies]
+build_system.workspace = true
+clap.workspace = true
+db.workspace = true
+miette.workspace = true
+output.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,24 @@
+# @generated from Bazel BUILD files by //tools/cargo. Do not edit.
+
+[package]
+name = "comcom-output"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+name = "output"
+path = "lib.rs"
+
+[dependencies]
+miette.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
