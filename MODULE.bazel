@@ -63,3 +63,13 @@ crate_dev.spec(
     package = "starlark_syntax",
     version = "0.14",
 )
+crate_dev.spec(
+    default_features = False,
+    features = [
+        "parse",
+        "serde",
+        "std",
+    ],
+    package = "toml",
+    version = "0.9",
+)

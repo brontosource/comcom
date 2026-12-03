@@ -65,10 +65,10 @@ jobs:
       - name: bazel test
         run: bazel test -c ${{ matrix.mode }} --test_output=errors //...
 
-  # Builds with cargo, catching breakage the Bazel diff tests can't see, such
-  # as code relying on a crate feature only Bazel's shared crate hub enables.
-  # The rules_rust wrapper runs the cargo that MODULE.bazel pins, so both
-  # builds share one toolchain.
+  # Builds and tests with cargo, catching breakage the Bazel diff tests can't
+  # see, such as code relying on a crate feature only Bazel's shared crate hub
+  # enables. The rules_rust wrapper runs the cargo that MODULE.bazel pins, so
+  # both builds share one toolchain.
   cargo:
     runs-on: ubuntu-latest
     steps:
@@ -94,3 +94,5 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - name: cargo build
         run: bazel run @rules_rust//tools/upstream_wrapper:cargo -- build --locked
+      - name: cargo test
+        run: bazel run @rules_rust//tools/upstream_wrapper:cargo -- test --locked

@@ -63,8 +63,18 @@ mod tests {
   /// process just wrote can fail with "Text file busy" when another test
   /// thread starts a process meanwhile, since that process briefly inherits
   /// the open file.
+  ///
+  /// Cargo and rules_rust both set `CARGO_MANIFEST_DIR` when running tests;
+  /// rules_rust's is relative to the test's working directory.
   fn fake(name: &str) -> Make {
-    Make::new(crate::testdata("cmake/generator/testdata").join(name))
+    Make::new(
+      PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR")
+          .expect("CARGO_MANIFEST_DIR is set by cargo and rules_rust"),
+      )
+      .join("cmake/generator/testdata")
+      .join(name),
+    )
   }
 
   /// A build directory for `fake_make.sh`, which records its arguments there.
