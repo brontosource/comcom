@@ -4,7 +4,7 @@ load("//tools/cargo:defs.bzl", "cargo_package")
 package(default_visibility = ["//visibility:public"])
 
 cargo_package(
-    description = "Compile-commands database model and serialization for comcom.",
+    description = "Compile-commands database model and serialization for comcom-cli.",
 )
 
 rust_library(

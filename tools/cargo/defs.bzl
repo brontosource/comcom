@@ -19,6 +19,7 @@ _CargoPackageInfo = provider(
     fields = {
         "path": "Package directory, or None for a package without Rust crates.",
         "package": "Cargo package name.",
+        "publish": "Whether the package is published to crates.io.",
         "lib": "Crate name of the package's library, or None.",
         "internal": "Crate names of the workspace crates the package uses.",
         "external": "Crate names of the external crates the package uses.",
@@ -85,6 +86,7 @@ def _cargo_package_gen_impl(ctx):
         return [_CargoPackageInfo(
             path = None,
             package = None,
+            publish = False,
             lib = None,
             internal = [],
             external = [],
@@ -160,6 +162,7 @@ def _cargo_package_gen_impl(ctx):
         _CargoPackageInfo(
             path = package,
             package = ctx.attr.package_name,
+            publish = bool(ctx.attr.description),
             lib = lib,
             internal = sorted([name for name, dep in all_deps.items() if not dep.owner.repo_name]),
             external = sorted([name for name, dep in all_deps.items() if dep.owner.repo_name]),
@@ -269,6 +272,8 @@ def _cargo_workspace_gen_impl(ctx):
     internal = {}
     external = {}
     resolved = []
+    publishable = {}
+    published = []
 
     # Lock inputs by their path in the workspace.
     files = {f.short_path: f for f in ctx.files.srcs}
@@ -283,6 +288,9 @@ def _cargo_workspace_gen_impl(ctx):
             if info.lib in libs:
                 fail("crate `{}` is defined in both {} and {}".format(info.lib, libs[info.lib], info.path))
             libs[info.lib] = info.path
+            publishable[info.lib] = info.publish
+        if info.publish:
+            published.append(info)
         for name in info.internal:
             internal[name] = info.path
         for name in info.external:
@@ -291,6 +299,17 @@ def _cargo_workspace_gen_impl(ctx):
     for name, user in internal.items():
         if name not in libs:
             fail("{} uses crate `{}`, which is outside the Cargo workspace".format(user, name))
+
+    # crates.io rejects a crate whose dependencies, dev-dependencies included,
+    # aren't on crates.io, so catch that here rather than when publishing.
+    for info in published:
+        for name in info.internal:
+            if not publishable[name]:
+                fail("{} is published to crates.io but uses crate `{}`, which is not; give `cargo_package()` in {} a description".format(
+                    info.path,
+                    name,
+                    libs[name],
+                ))
 
     # A direct dependency without a version means the aspect missed
     # crate_universe's targets, which would leave the lock unpinned unnoticed.
