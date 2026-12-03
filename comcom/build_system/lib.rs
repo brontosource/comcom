@@ -14,16 +14,14 @@ mod run;
 mod warnings;
 
 /// The path of `relative`, a path from this crate's root, when running tests.
-/// Bazel runs tests from the runfiles root, where this crate lives at
-/// `comcom/build_system`, while cargo runs them from this crate's root.
+/// Both cargo and Bazel set `CARGO_MANIFEST_DIR` when running tests: cargo to
+/// this crate's root, and Bazel to its package relative to the runfiles root,
+/// where tests run. It must be read at run time, since the value Bazel sets
+/// when compiling is a path into the build's exec root.
 #[cfg(test)]
 fn testdata(relative: &str) -> std::path::PathBuf {
-  let root = if std::env::var_os("TEST_SRCDIR").is_some() {
-    std::env::current_dir().unwrap().join("comcom/build_system")
-  } else {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-  };
-  root.join(relative)
+  std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+    .join(relative)
 }
 
 pub trait BuildSystem {
