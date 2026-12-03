@@ -7,8 +7,8 @@ static analysis tools such as `bronto-refactor`, `clang-tidy`, or `iwyu`.
 
 ## Installation
 
-As of December 2026, the only supported installation mechanism is to build from
-source, with either bazel or cargo.
+`comcom` can be installed from [crates.io](https://crates.io/crates/comcom-cli)
+with cargo, or built from source with either bazel or cargo.
 
 ### With bazel
 
@@ -26,10 +26,17 @@ The binary is then at `bazel-bin/comcom/bin/comcom`.
 ### With cargo
 
 You will need a Rust toolchain at least as new as the `rust-version` in our
-[Cargo.toml](./Cargo.toml).
+[Cargo.toml](./Cargo.toml). The crate is named `comcom-cli`; it installs a binary
+named `comcom`.
 
 ```
-cargo install --locked --git https://github.com/brontosource/comcom.git comcom
+cargo install --locked comcom-cli
+```
+
+To build the latest unreleased source instead:
+
+```
+cargo install --locked --git https://github.com/brontosource/comcom.git comcom-cli
 ```
 
 The binary is then in cargo's bin directory, `~/.cargo/bin` by default.

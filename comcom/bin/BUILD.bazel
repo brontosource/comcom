@@ -3,7 +3,10 @@ load("//tools/cargo:defs.bzl", "cargo_package")
 
 package(default_visibility = ["//visibility:public"])
 
-cargo_package(package_name = "comcom")
+cargo_package(
+    package_name = "comcom-cli",
+    description = "Generates compile_commands.json databases for C and C++ projects across build systems.",
+)
 
 rust_binary(
     name = "comcom",

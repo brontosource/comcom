@@ -1,0 +1,71 @@
+name: Release
+
+# Publishes to crates.io when a version tag such as `0.2.0` is pushed. The tag
+# must name the version in Cargo.toml (generated from MODULE.bazel) and point
+# at a commit on main, where CI has already built and tested it.
+#
+# Authenticates with crates.io trusted publishing
+# (https://crates.io/docs/trusted-publishing), so no API token is stored.
+# Each crate's Settings -> Trusted Publishing on crates.io must name this
+# repository and the workflow file `release.yml`. Trusted publishing only
+# applies to crates that already exist, so a new crate's first version is
+# published by hand with an API token.
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "[0-9]+.[0-9]+.[0-9]+-*"
+
+# Never cancel a publish partway through; a second tag waits its turn.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the job request the OIDC token crates.io exchanges for a
+      # short-lived publish token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full history, to check the tag is on main.
+          fetch-depth: 0
+      - name: Check the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME is not on main."
+            exit 1
+          fi
+      - uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          cache-save: false
+      - name: Check the tag matches every published version
+        run: |
+          mismatched=$(bazel run @rules_rust//tools/upstream_wrapper:cargo -- \
+              metadata --no-deps --format-version 1 --locked |
+            jq -r --arg tag "$GITHUB_REF_NAME" \
+              '.packages[] | select(.publish != []) | select(.version != $tag) | "\(.name) \(.version)"')
+          if [ -n "$mismatched" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match these package versions:"
+            echo "$mismatched"
+            exit 1
+          fi
+      # Fetches the token after the slower steps, as it expires in 30 minutes.
+      # The action's post step revokes it when the job ends.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # Publishes every publishable workspace member in dependency order, so
+      # the internal libraries reach crates.io before the binary needing them.
+      - name: cargo publish
+        run: bazel run @rules_rust//tools/upstream_wrapper:cargo -- publish --workspace --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

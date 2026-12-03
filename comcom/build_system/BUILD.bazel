@@ -3,7 +3,9 @@ load("//tools/cargo:defs.bzl", "cargo_package")
 
 package(default_visibility = ["//visibility:public"])
 
-cargo_package()
+cargo_package(
+    description = "Build-system drivers that record compile commands for comcom-cli.",
+)
 
 rust_library(
     name = "build_system",
