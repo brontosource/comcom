@@ -6,8 +6,8 @@ use db::Db;
 use miette::Result;
 use output::advise;
 
-use crate::cmake::generator::run_build;
 use crate::cmake::generator::Generator;
+use crate::run::run_build;
 
 /// The `Unix Makefiles` generator. Holds the `make` program CMake configured.
 pub(super) struct Make {

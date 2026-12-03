@@ -17,6 +17,7 @@ rust_binary(
         "common.rs",
         "main.rs",
         "make.rs",
+        "ninja.rs",
         "trace.rs",
     ],
     deps = [

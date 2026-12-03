@@ -5,10 +5,6 @@ use std::collections::HashMap;
 pub struct Warnings(HashMap<String, usize>);
 
 impl Warnings {
-  pub fn new() -> Warnings {
-    Warnings::default()
-  }
-
   /// Adds `message`, unless it is already here.
   pub fn push(&mut self, message: impl Into<String>) {
     let next = self.0.len();
@@ -63,7 +59,7 @@ mod tests {
   use super::*;
 
   fn of(messages: &[&str]) -> Warnings {
-    let mut w = Warnings::new();
+    let mut w = Warnings::default();
     for m in messages {
       w.push(*m);
     }
@@ -72,7 +68,7 @@ mod tests {
 
   #[test]
   fn new_is_empty() {
-    let w = Warnings::new();
+    let w = Warnings::default();
     assert!(w.is_empty());
     assert_eq!(w.len(), 0);
     assert!(w.in_order().is_empty());
