@@ -136,9 +136,14 @@ def _cargo_package_gen_impl(ctx):
         "version.workspace = true",
         "edition = {}".format(json.encode(edition)),
         "rust-version.workspace = true",
+    ] + (
+        # crates.io requires a description, so a package without one stays
+        # unpublished.
+        ["description = {}".format(json.encode(ctx.attr.description))] if ctx.attr.description else []
+    ) + [
         "license.workspace = true",
         "repository.workspace = true",
-        "publish = false",
+    ] + ([] if ctx.attr.description else ["publish = false"]) + [
         "autobins = false",
         "autoexamples = false",
         "autotests = false",
@@ -173,6 +178,7 @@ _cargo_package_gen = rule(
             providers = [CrateInfo],
             aspects = [_resolved_crates_aspect],
         ),
+        "description": attr.string(),
         "package_name": attr.string(mandatory = True),
         "tests": attr.label_list(
             providers = [CrateInfo],
@@ -181,7 +187,7 @@ _cargo_package_gen = rule(
     },
 )
 
-def _cargo_package_impl(name, visibility, manifest, package_name):  # buildifier: disable=unused-variable
+def _cargo_package_impl(name, visibility, manifest, package_name, description):  # buildifier: disable=unused-variable
     crates = []
     tests = []
     for rule in native.existing_rules().values():
@@ -208,6 +214,7 @@ def _cargo_package_impl(name, visibility, manifest, package_name):  # buildifier
         crates = crates,
         tests = tests,
         package_name = package_name or native.package_name().replace("/", "-").replace("_", "-"),
+        description = description,
         testonly = True,
         visibility = public,
     )
@@ -229,12 +236,13 @@ _cargo_package = macro(
     # Runs after the rest of the BUILD file, so it sees every Rust target.
     finalizer = True,
     attrs = {
+        "description": attr.string(configurable = False),
         "manifest": attr.label(mandatory = True, configurable = False),
         "package_name": attr.string(configurable = False),
     },
 )
 
-def cargo_package(package_name = None, **kwargs):
+def cargo_package(package_name = None, description = None, **kwargs):
     """Generates the Cargo.toml for the Rust crates in the current package.
 
     Defines `cargo`, which updates the manifest, and `cargo_test`, which checks
@@ -243,9 +251,17 @@ def cargo_package(package_name = None, **kwargs):
     Args:
       package_name: Cargo package name. Defaults to the package path with `/`
         and `_` replaced by `-`.
+      description: Summary shown on crates.io. crates.io requires one, so a
+        package without a description is marked `publish = false`.
       **kwargs: Passed to the underlying macro.
     """
-    _cargo_package(name = "cargo", manifest = "Cargo.toml", package_name = package_name, **kwargs)
+    _cargo_package(
+        name = "cargo",
+        manifest = "Cargo.toml",
+        package_name = package_name,
+        description = description,
+        **kwargs
+    )
 
 def _cargo_workspace_gen_impl(ctx):
     members = []
