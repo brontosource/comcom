@@ -17,3 +17,22 @@ rust_test(
     size = "small",
     crate = ":cargo_gen",
 )
+
+rust_binary(
+    name = "cargo_lock",
+    srcs = ["cargo_lock.rs"],
+    deps = [
+        "@crates//:clap",
+        "@crates//:miette",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:tempfile",
+        "@crates//:toml",
+    ],
+)
+
+rust_test(
+    name = "cargo_lock_test",
+    size = "small",
+    crate = ":cargo_lock",
+)

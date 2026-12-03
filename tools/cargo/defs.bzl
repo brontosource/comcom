@@ -1,8 +1,9 @@
-"""Generates and checks in Cargo manifests from Bazel's Rust targets.
+"""Generates and checks in Cargo manifests and Cargo.lock from Bazel's targets.
 
 Each crate's BUILD file calls `cargo_package()`, and the root BUILD file calls
 `cargo_workspace()`. `bazel run` on the workspace target rewrites every
-manifest. `bazel test //...` fails when a checked-in manifest is stale.
+manifest and the lock. `bazel test //...` fails when a checked-in file is
+stale.
 """
 
 load("@bazel_lib//lib:write_source_files.bzl", "write_source_file", "write_source_files")
@@ -21,7 +22,40 @@ _CargoPackageInfo = provider(
         "lib": "Crate name of the package's library, or None.",
         "internal": "Crate names of the workspace crates the package uses.",
         "external": "Crate names of the external crates the package uses.",
+        "manifest": "Generated Cargo.toml, or None.",
+        "resolved": "depset of `(name, version)` for every crates.io crate Bazel resolved, transitively.",
     },
+)
+
+_ResolvedCratesInfo = provider(
+    doc = "crates.io crates in a target's transitive deps.",
+    fields = {"crates": "depset of `(name, version)`, with Cargo package names."},
+)
+
+def _resolved_crates_aspect_impl(target, ctx):
+    direct = []
+
+    # crate_universe tags its targets with the Cargo package name.
+    if target.label.repo_name:
+        for tag in getattr(ctx.rule.attr, "tags", []):
+            if tag.startswith("crate-name="):
+                direct.append((tag.removeprefix("crate-name="), ctx.rule.attr.version))
+    transitive = [
+        dep[_ResolvedCratesInfo].crates
+        for attr_name in ("deps", "proc_macro_deps", "crate")
+        for dep in _as_list(getattr(ctx.rule.attr, attr_name, None))
+        if _ResolvedCratesInfo in dep
+    ]
+    return [_ResolvedCratesInfo(crates = depset(direct, transitive = transitive))]
+
+def _as_list(value):
+    if value == None:
+        return []
+    return value if type(value) == "list" else [value]
+
+_resolved_crates_aspect = aspect(
+    implementation = _resolved_crates_aspect_impl,
+    attr_aspects = ["deps", "proc_macro_deps", "crate"],
 )
 
 def _rust_deps(info):
@@ -48,7 +82,15 @@ def _dep_lines(section, deps):
 
 def _cargo_package_gen_impl(ctx):
     if not ctx.attr.crates:
-        return [_CargoPackageInfo(path = None, package = None, lib = None, internal = [], external = [])]
+        return [_CargoPackageInfo(
+            path = None,
+            package = None,
+            lib = None,
+            internal = [],
+            external = [],
+            manifest = None,
+            resolved = depset(),
+        )]
 
     package = ctx.label.package
     lib = None
@@ -116,15 +158,26 @@ def _cargo_package_gen_impl(ctx):
             lib = lib,
             internal = sorted([name for name, dep in all_deps.items() if not dep.owner.repo_name]),
             external = sorted([name for name, dep in all_deps.items() if dep.owner.repo_name]),
+            manifest = manifest,
+            resolved = depset(transitive = [
+                target[_ResolvedCratesInfo].crates
+                for target in ctx.attr.crates + ctx.attr.tests
+            ]),
         ),
     ]
 
 _cargo_package_gen = rule(
     implementation = _cargo_package_gen_impl,
     attrs = {
-        "crates": attr.label_list(providers = [CrateInfo]),
+        "crates": attr.label_list(
+            providers = [CrateInfo],
+            aspects = [_resolved_crates_aspect],
+        ),
         "package_name": attr.string(mandatory = True),
-        "tests": attr.label_list(providers = [CrateInfo]),
+        "tests": attr.label_list(
+            providers = [CrateInfo],
+            aspects = [_resolved_crates_aspect],
+        ),
     },
 )
 
@@ -199,11 +252,17 @@ def _cargo_workspace_gen_impl(ctx):
     libs = {}
     internal = {}
     external = {}
+    resolved = []
+
+    # Lock inputs by their path in the workspace.
+    files = {f.short_path: f for f in ctx.files.srcs}
     for target in ctx.attr.members:
         info = target[_CargoPackageInfo]
+        resolved.append(info.resolved)
         if not info.path:
             continue
         members.append(struct(path = info.path, package = info.package, lib = info.lib))
+        files[info.path + "/Cargo.toml"] = info.manifest
         if info.lib:
             if info.lib in libs:
                 fail("crate `{}` is defined in both {} and {}".format(info.lib, libs[info.lib], info.path))
@@ -216,6 +275,14 @@ def _cargo_workspace_gen_impl(ctx):
     for name, user in internal.items():
         if name not in libs:
             fail("{} uses crate `{}`, which is outside the Cargo workspace".format(user, name))
+
+    # A direct dependency without a version means the aspect missed
+    # crate_universe's targets, which would leave the lock unpinned unnoticed.
+    pins = sorted(depset(transitive = resolved).to_list())
+    pinned = {name.replace("-", "_"): True for name, _ in pins}
+    for name in external:
+        if name not in pinned:
+            fail("crate `{}` has no version from crate_universe's `crate-name=` tag".format(name))
 
     description = ctx.actions.declare_file(ctx.label.name + ".json")
     ctx.actions.write(description, json.encode(struct(
@@ -233,7 +300,32 @@ def _cargo_workspace_gen_impl(ctx):
         mnemonic = "CargoWorkspace",
         progress_message = "Generating Cargo workspace %{output}",
     )
-    return [DefaultInfo(files = depset([manifest]))]
+    files["Cargo.toml"] = manifest
+
+    spec = ctx.actions.declare_file(ctx.label.name + ".lock.json")
+    ctx.actions.write(spec, json.encode(struct(
+        files = {path: f.path for path, f in files.items()},
+        resolved = pins,
+    )))
+    toolchain = ctx.toolchains["@rules_rust//rust:toolchain_type"]
+    lock = ctx.actions.declare_file(ctx.label.name + ".lock")
+    ctx.actions.run(
+        executable = ctx.executable._locker,
+        arguments = [spec.path, lock.path],
+        inputs = depset([spec] + files.values(), transitive = [toolchain.all_files]),
+        outputs = [lock],
+        env = {"CARGO": toolchain.cargo.path, "RUSTC": toolchain.rustc.path},
+        # Keeps PATH and any --action_env, such as a proxy, for cargo.
+        use_default_shell_env = True,
+        # cargo reads the crates.io index.
+        execution_requirements = {"requires-network": "1"},
+        mnemonic = "CargoLock",
+        progress_message = "Generating %{output}",
+    )
+    return [
+        DefaultInfo(files = depset([manifest])),
+        OutputGroupInfo(lock = depset([lock])),
+    ]
 
 _cargo_workspace_gen = rule(
     implementation = _cargo_workspace_gen_impl,
@@ -242,23 +334,37 @@ _cargo_workspace_gen = rule(
         "members": attr.label_list(providers = [_CargoPackageInfo]),
         "module": attr.label(allow_single_file = True, mandatory = True),
         "repository": attr.string(),
+        "srcs": attr.label_list(
+            allow_files = True,
+            doc = "Checked-in files cargo reads besides the manifests.",
+        ),
         "_generator": attr.label(
             default = Label("//tools/cargo:cargo_gen"),
             executable = True,
             cfg = "exec",
         ),
+        "_locker": attr.label(
+            default = Label("//tools/cargo:cargo_lock"),
+            executable = True,
+            cfg = "exec",
+        ),
     },
+    toolchains = ["@rules_rust//rust:toolchain_type"],
 )
 
 def cargo_workspace(name, include = ["**"], exclude = [], license = None, repository = None):
-    """Generates the root Cargo.toml and updates every member manifest.
+    """Generates the root Cargo.toml and Cargo.lock and updates every manifest.
 
     Belongs in the root BUILD file, beside MODULE.bazel. Every subpackage
     matched by `include` and `exclude` must call `cargo_package()`; a missing
     call fails at loading time.
 
+    Cargo.lock comes from the generated manifests and the checked-in lock, with
+    every crate both builds use pinned to Bazel's version. Generating it runs
+    the toolchain's cargo, which needs network access.
+
     Args:
-      name: Target that updates every manifest.
+      name: Target that updates Cargo.lock and every manifest.
       include: Subpackage globs, as for `subpackages()`.
       exclude: Subpackage globs to leave out, as for `subpackages()`.
       license: SPDX license expression for every package.
@@ -280,11 +386,26 @@ def cargo_workspace(name, include = ["**"], exclude = [], license = None, reposi
         module = "MODULE.bazel",
         license = license,
         repository = repository,
+        # A glob, unlike a label, tolerates a missing file, so a deleted
+        # Cargo.lock regenerates and the config stays optional.
+        #
+        # Cargo also reads `.cargo/config.toml` in the workspace's ancestor
+        # directories. Those lie outside Bazel's view, so the lock ignores them.
+        srcs = native.glob(["Cargo.lock", ".cargo/config.toml"], allow_empty = True),
+        testonly = True,
+    )
+    native.filegroup(
+        name = name + "_lock_gen",
+        srcs = [":{}_gen".format(name)],
+        output_group = "lock",
         testonly = True,
     )
     write_source_files(
         name = name,
-        files = {"Cargo.toml": ":{}_gen".format(name)},
+        files = {
+            "Cargo.lock": ":{}_lock_gen".format(name),
+            "Cargo.toml": ":{}_gen".format(name),
+        },
         additional_update_targets = ["//{}:cargo".format(p) for p in packages],
         testonly = True,
     )
