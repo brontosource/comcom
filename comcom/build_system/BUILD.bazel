@@ -1,6 +1,9 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/cargo:defs.bzl", "cargo_package")
 
 package(default_visibility = ["//visibility:public"])
+
+cargo_package()
 
 rust_library(
     name = "build_system",
