@@ -69,3 +69,8 @@ Two commonly used utilities for generating compile-commands are `bear` and
 `hedron_compile_commands`. Both of these tools have restrictive licenses.
 We believe that both BrontoSource and the broader open-source community
 would benefit from a tool with a permissive license.
+
+## Maintainers
+
+[docs/releasing.md](docs/releasing.md) describes how to cut a release and the
+one-time setup for publishing to crates.io and the Bazel Central Registry.

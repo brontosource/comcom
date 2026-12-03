@@ -258,6 +258,9 @@ def cargo_package(package_name = None, description = None, **kwargs):
         package without a description is marked `publish = false`.
       **kwargs: Passed to the underlying macro.
     """
+
+    if native.repo_name():
+        return
     _cargo_package(
         name = "cargo",
         manifest = "Cargo.toml",
@@ -407,6 +410,9 @@ def cargo_workspace(name, include = ["**"], exclude = [], license = None, reposi
     """
     if native.package_name():
         fail("cargo_workspace() belongs in the root BUILD file")
+
+    if native.repo_name():
+        return
 
     # subpackages() reports the `bazel-<workspace>` symlink despite
     # .bazelignore and ignore_directories().
