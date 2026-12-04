@@ -1,15 +1,13 @@
 name: Release
 
-# Publishes to crates.io when a version tag such as `0.2.0` is pushed. The tag
-# must name the version in Cargo.toml (generated from MODULE.bazel) and point
-# at a commit on main, where CI has already built and tested it.
+# Publishes to crates.io, then to the Bazel Central Registry, when a version
+# tag such as `0.2.0` is pushed. The tag must name the version in Cargo.toml
+# (generated from MODULE.bazel) and point at a commit on main, where CI has
+# already built and tested it.
 #
 # Authenticates with crates.io trusted publishing
 # (https://crates.io/docs/trusted-publishing), so no API token is stored.
-# Each crate's Settings -> Trusted Publishing on crates.io must name this
-# repository and the workflow file `release.yml`. Trusted publishing only
-# applies to crates that already exist, so a new crate's first version is
-# published by hand with an API token.
+# docs/releasing.md describes the one-time setup for crates.io and the BCR.
 on:
   push:
     tags:
@@ -69,3 +67,15 @@ jobs:
         run: bazel run @rules_rust//tools/upstream_wrapper:cargo -- publish --workspace --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  # Runs after the checks above, so it publishes only a tag on main whose
+  # version matches. MODULE.bazel's version is the one Cargo.toml's come from.
+  bcr:
+    needs: publish
+    uses: ./.github/workflows/publish_bcr.yml
+    with:
+      tag_name: ${{ github.ref_name }}
+    permissions:
+      contents: read
+    secrets:
+      BCR_PUBLISH_TOKEN: ${{ secrets.BCR_PUBLISH_TOKEN }}
