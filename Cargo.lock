@@ -151,7 +151,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
 name = "comcom-build-system"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "comcom-common-semver",
  "comcom-db",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "comcom-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "comcom-build-system",
@@ -178,14 +178,14 @@ dependencies = [
 
 [[package]]
 name = "comcom-common-semver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "miette",
 ]
 
 [[package]]
 name = "comcom-db"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "comcom-output",
  "miette",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "comcom-output"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "miette",
  "serde",

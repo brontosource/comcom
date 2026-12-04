@@ -2,7 +2,7 @@
 
 module(
     name = "comcom",
-    version = "0.1.0",
+    version = "0.2.0",
 )
 
 bazel_dep(name = "bazel_lib", version = "3.8.0")
