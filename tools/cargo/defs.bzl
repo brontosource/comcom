@@ -81,6 +81,12 @@ def _dep_lines(section, deps):
         return []
     return ["", "[{}]".format(section)] + ["{}.workspace = true".format(name) for name in sorted(deps)]
 
+def _relative_path(file, package):
+    """Returns the path to a source file from a package's directory."""
+    if not file.is_source or file.owner.repo_name:
+        fail("{}: the readme must be a source file in this repository".format(file.owner))
+    return "../" * len(package.split("/")) + file.short_path
+
 def _cargo_package_gen_impl(ctx):
     if not ctx.attr.crates:
         return [_CargoPackageInfo(
@@ -145,7 +151,9 @@ def _cargo_package_gen_impl(ctx):
     ) + [
         "license.workspace = true",
         "repository.workspace = true",
-    ] + ([] if ctx.attr.description else ["publish = false"]) + [
+    ] + (
+        ["readme = {}".format(json.encode(_relative_path(ctx.file.readme, package)))] if ctx.file.readme else []
+    ) + ([] if ctx.attr.description else ["publish = false"]) + [
         "autobins = false",
         "autoexamples = false",
         "autotests = false",
@@ -183,6 +191,7 @@ _cargo_package_gen = rule(
         ),
         "description": attr.string(),
         "package_name": attr.string(mandatory = True),
+        "readme": attr.label(allow_single_file = True),
         "tests": attr.label_list(
             providers = [CrateInfo],
             aspects = [_resolved_crates_aspect],
@@ -190,7 +199,7 @@ _cargo_package_gen = rule(
     },
 )
 
-def _cargo_package_impl(name, visibility, manifest, package_name, description):  # buildifier: disable=unused-variable
+def _cargo_package_impl(name, visibility, manifest, package_name, description, readme):  # buildifier: disable=unused-variable
     crates = []
     tests = []
     for rule in native.existing_rules().values():
@@ -218,6 +227,7 @@ def _cargo_package_impl(name, visibility, manifest, package_name, description): 
         tests = tests,
         package_name = package_name or native.package_name().replace("/", "-").replace("_", "-"),
         description = description,
+        readme = readme,
         testonly = True,
         visibility = public,
     )
@@ -242,10 +252,11 @@ _cargo_package = macro(
         "description": attr.string(configurable = False),
         "manifest": attr.label(mandatory = True, configurable = False),
         "package_name": attr.string(configurable = False),
+        "readme": attr.label(configurable = False),
     },
 )
 
-def cargo_package(package_name = None, description = None, **kwargs):
+def cargo_package(package_name = None, description = None, readme = None, **kwargs):
     """Generates the Cargo.toml for the Rust crates in the current package.
 
     Defines `cargo`, which updates the manifest, and `cargo_test`, which checks
@@ -256,6 +267,8 @@ def cargo_package(package_name = None, description = None, **kwargs):
         and `_` replaced by `-`.
       description: Summary shown on crates.io. crates.io requires one, so a
         package without a description is marked `publish = false`.
+      readme: Markdown file crates.io shows on the package's page, such as
+        `"//:README.md"`. cargo copies it into the published crate.
       **kwargs: Passed to the underlying macro.
     """
 
@@ -266,6 +279,7 @@ def cargo_package(package_name = None, description = None, **kwargs):
         manifest = "Cargo.toml",
         package_name = package_name,
         description = description,
+        readme = readme,
         **kwargs
     )
 

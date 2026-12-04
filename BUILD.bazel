@@ -1,5 +1,8 @@
 load("//tools/cargo:defs.bzl", "cargo_workspace")
 
+# The README of comcom-cli on crates.io.
+exports_files(["README.md"])
+
 cargo_workspace(
     name = "cargo",
     include = ["comcom/**"],
