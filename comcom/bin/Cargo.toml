@@ -8,6 +8,7 @@ rust-version.workspace = true
 description = "Generates compile_commands.json databases for C and C++ projects across build systems."
 license.workspace = true
 repository.workspace = true
+readme = "../../README.md"
 autobins = false
 autoexamples = false
 autotests = false
