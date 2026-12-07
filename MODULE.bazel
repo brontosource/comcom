@@ -52,11 +52,14 @@ crate.spec(
 # A module depending on comcom resolves crates from these lockfiles, since only
 # the root module may repin. After changing a spec, update them with
 # `CARGO_BAZEL_REPIN=1 bazel mod deps`.
+# The universe has its own name, since a module depending on comcom likely names
+# its own `crates`. Its BUILD files still call it `@crates`.
 crate.from_specs(
+    name = "comcom_crates",
     cargo_lockfile = "//:crates.Cargo.lock",
     lockfile = "//:crates.lock.json",
 )
-use_repo(crate, "crates")
+use_repo(crate, crates = "comcom_crates")
 
 # Only //tools/cargo, which regenerates this repo's Cargo files, uses these.
 # As dev dependencies, they stay out of every module that depends on comcom.
