@@ -11,19 +11,19 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.2"
 rust-version = "1.99.1"
 license = "MIT"
 repository = "https://github.com/brontosource/comcom"
 
 [workspace.dependencies]
-build_system = { package = "comcom-build-system", path = "comcom/build_system", version = "0.2.0" }
+build_system = { package = "comcom-build-system", path = "comcom/build_system", version = "0.2.2" }
 clap = { version = "4", features = ["derive"] }
-db = { package = "comcom-db", path = "comcom/db", version = "0.2.0" }
+db = { package = "comcom-db", path = "comcom/db", version = "0.2.2" }
 libc = { version = "0.2" }
 miette = { version = "7", features = ["fancy"] }
-output = { package = "comcom-output", path = "comcom/output", version = "0.2.0" }
-semver = { package = "comcom-common-semver", path = "comcom/common/semver", version = "0.2.0" }
+output = { package = "comcom-output", path = "comcom/output", version = "0.2.2" }
+semver = { package = "comcom-common-semver", path = "comcom/common/semver", version = "0.2.2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1" }
 shlex = { version = "1" }
