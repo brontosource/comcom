@@ -2,20 +2,27 @@
 
 module(
     name = "comcom",
-    version = "0.2.2",
+    version = "0.2.3",
 )
 
 bazel_dep(name = "bazel_lib", version = "3.8.0")
 bazel_dep(name = "rules_rust", version = "0.75.0")
 
-rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust = use_extension(
+    "@rules_rust//rust:extensions.bzl",
+    "rust",
+    dev_dependency = True,
+)
 rust.toolchain(
     edition = "2024",
     versions = ["1.99.1"],
 )
 use_repo(rust, "rust_toolchains")
 
-register_toolchains("@rust_toolchains//:all")
+register_toolchains(
+    "@rust_toolchains//:all",
+    dev_dependency = True,
+)
 
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.spec(
