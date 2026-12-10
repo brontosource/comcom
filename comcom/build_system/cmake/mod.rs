@@ -4,16 +4,16 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
-use std::process::Stdio;
 
 use db::Db;
 use miette::bail;
-use miette::miette;
 use miette::Context;
 use miette::IntoDiagnostic;
 use miette::Result;
-use miette::Severity;
+use output::Streams;
+use output::ToolStep;
 
+use crate::run::tool_name;
 use crate::BuildSystem;
 
 mod cache;
@@ -45,7 +45,9 @@ impl BuildSystem for Cmake {
     let generator = generator::from_cache(&self.cache)?;
     generator.refresh(&self.build_dir)?;
 
-    let db = self.db()?;
+    let path = self.db_path()?;
+    let step = output::step("Reading compile_commands.json");
+    let db = step.finish(Db::read_from(&path))?;
     if self.build_deps {
       generator.build_generated_inputs(&self.build_dir, &db)?;
     }
@@ -57,11 +59,6 @@ impl Cmake {
   pub fn new(build_dir: PathBuf, build_deps: bool) -> Result<Cmake> {
     let cache = Cache::read_from(&build_dir)?;
     Ok(Cmake { build_dir, build_deps, cache })
-  }
-
-  /// The normalized database CMake wrote in the build directory.
-  fn db(&self) -> Result<Db> {
-    Db::read_from(&self.db_path()?)
   }
 
   /// The path of the `compile_commands.json` CMake wrote in the build
@@ -81,16 +78,26 @@ impl Cmake {
       return Ok(path);
     }
 
-    eprintln!(
-      "{:?}",
-      miette!(
-        severity = Severity::Advice,
-        "{} is missing; reconfiguring with CMAKE_EXPORT_COMPILE_COMMANDS=ON",
-        path.display()
-      )
-    );
+    output::advise(&format!(
+      "{} is missing; reconfiguring with CMAKE_EXPORT_COMPILE_COMMANDS=ON",
+      path.display()
+    ));
 
     let cmake = self.cmake_program()?;
+    let step =
+      ToolStep::start("Reconfiguring CMake", &tool_name(&cmake, "cmake"))?;
+    let r = self.reconfigure(&step, &cmake);
+    step.finish(r)?;
+
+    if !path.is_file() {
+      bail!("CMake did not write {}", path.display());
+    }
+    Ok(path)
+  }
+
+  /// Runs `cmake` on the build directory with the export on, its output set
+  /// up by `step`. The command is dropped on return, before `step` ends.
+  fn reconfigure(&self, step: &ToolStep, cmake: &Path) -> Result<()> {
     let show_cmd = || {
       format!(
         "{} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON {}",
@@ -98,22 +105,19 @@ impl Cmake {
         self.build_dir.display()
       )
     };
-    let status = Command::new(&cmake)
+    let mut cmd = Command::new(cmake);
+    cmd
       .arg("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
-      .arg(&self.build_dir)
-      .stdin(Stdio::null())
-      .stdout(std::io::stderr())
+      .arg(&self.build_dir);
+    step.attach(&mut cmd, Streams::Both)?;
+    let status = cmd
       .status()
       .into_diagnostic()
       .with_context(|| format!("Failed to run `{}`", show_cmd()))?;
     if !status.success() {
       bail!("`{}` failed ({status})", show_cmd());
     }
-
-    if !path.is_file() {
-      bail!("CMake did not write {}", path.display());
-    }
-    Ok(path)
+    Ok(())
   }
 
   /// The `cmake` the build directory was configured with.

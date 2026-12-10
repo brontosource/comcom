@@ -5,9 +5,11 @@ use std::process::Command;
 use db::Db;
 use miette::Result;
 use output::advise;
+use output::ToolStep;
 
 use crate::cmake::generator::Generator;
 use crate::run::run_build;
+use crate::run::tool_name;
 
 /// The `Unix Makefiles` generator. Holds the `make` program CMake configured.
 pub(super) struct Make {
@@ -19,7 +21,11 @@ impl Generator for Make {
   /// that every other target runs first; it re-runs CMake if its inputs
   /// changed.
   fn refresh(&self, build_dir: &Path) -> Result<()> {
-    self.build(build_dir, &["cmake_check_build_system"])
+    self.build(
+      "Refreshing the build (make)",
+      build_dir,
+      &["cmake_check_build_system"],
+    )
   }
 
   /// CMake's Makefiles cannot build only the generated files: a custom
@@ -32,7 +38,7 @@ impl Generator for Make {
       "Generating build inputs requires a full build (Unix Makefiles \
        generator)",
     );
-    self.build(build_dir, &[])
+    self.build("Building generated headers", build_dir, &[])
   }
 }
 
@@ -41,16 +47,26 @@ impl Make {
     Make { make }
   }
 
-  fn build(&self, build_dir: &Path, targets: &[&str]) -> Result<()> {
+  /// Runs `make` on `targets` as a step showing `message`.
+  fn build(
+    &self,
+    message: &str,
+    build_dir: &Path,
+    targets: &[&str],
+  ) -> Result<()> {
+    let step = ToolStep::start(message, &tool_name(&self.make, "make"))?;
     let jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
-    run_build(
+    // The command is dropped before the step finishes, as `attach` asks.
+    let r = run_build(
+      &step,
       Command::new(&self.make)
         .arg("-C")
         .arg(build_dir)
         .arg(format!("-j{jobs}"))
         .args(targets),
       "Make",
-    )
+    );
+    step.finish(r)
   }
 }
 
