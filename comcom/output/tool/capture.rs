@@ -299,6 +299,7 @@ mod tests {
   use super::super::ToolStep;
   use super::*;
   use crate::progress::plain::PlainRenderer;
+  use crate::progress::terminal::Terminal;
 
   impl ToolStep {
     fn log_path(&self) -> &Path {
@@ -530,5 +531,18 @@ mod tests {
     drop(step);
     assert_eq!(read(&path), "kept\n");
     assert!(buf.lines()[1].starts_with("✗ Building  "), "{:?}", buf.lines());
+  }
+
+  #[test]
+  fn fancy_hidden_tool_step_does_not_panic() {
+    let d = Arc::new(Terminal::hidden());
+    let dir = tempfile::tempdir().unwrap();
+    let step = start_in(&*d, dir.path(), "Building", "make").unwrap();
+    run(&step, "for i in $(seq 1 30); do echo line $i; done");
+    step.done();
+    let step = start_in(&*d, dir.path(), "Building", "make").unwrap();
+    run(&step, "echo oops");
+    let s = format!("{:?}", step.fail(miette!("failed")));
+    assert!(s.contains("oops"), "{s}");
   }
 }

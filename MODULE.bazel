@@ -30,6 +30,10 @@ crate.spec(
     version = "0.16",
 )
 crate.spec(
+    package = "indicatif",
+    version = "0.18",
+)
+crate.spec(
     features = ["fancy"],
     package = "miette",
     version = "7",

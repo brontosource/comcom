@@ -11,6 +11,9 @@ pub(crate) mod quiet;
 // Only tests use it until the display picks it in `global`.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod plain;
+// Only tests use it until the display picks it in `global`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod terminal;
 
 /// Description of what a run of `comcom` is building. `Renderer` impls may use
 /// this in their display. This information should not be relied upon for
