@@ -43,6 +43,20 @@ pub(crate) trait Live: Send + Sync {
   fn inc(&self, n: u64);
   /// Prints the step's permanent last line. Called at most once.
   fn finish(&self, ok: bool, message: &str);
+  /// Room under the step for the tool-output box.
+  fn add_box(&self) -> Option<Box<dyn OutputBox>> {
+    None
+  }
+}
+
+/// The box of a build tool's output under its step (terminal only).
+pub(crate) trait OutputBox: Send {
+  /// The columns available to each row of the box.
+  fn width(&self) -> usize;
+  /// Replaces what the box shows with `rows`.
+  fn show(&self, rows: &[String]);
+  /// Removes the box from the display.
+  fn clear(self: Box<Self>);
 }
 
 /// Locks `m`, ignoring poisoning. Display state is always left consistent, and
@@ -95,6 +109,12 @@ impl Step {
     let message = message.into();
     self.live.set_message(&message);
     *lock(&self.message) = message;
+  }
+
+  /// Adds a box for tool output directly below this step, where the renderer
+  /// draws one.
+  pub(crate) fn add_box(&self) -> Option<Box<dyn OutputBox>> {
+    self.live.add_box()
   }
 
   pub fn done(mut self) {

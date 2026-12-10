@@ -403,6 +403,14 @@ mod tests {
     assert!(!buf.text().contains('\x1b'), "{:?}", buf.text());
   }
 
+  #[test]
+  fn plain_has_no_output_box() {
+    let (p, _) = plain();
+    let s = step(&p, "Querying");
+    assert!(s.add_box().is_none());
+    s.done();
+  }
+
   /// Waits until `buf` has at least `n` lines starting with `prefix`, failing
   /// after a deadline generous enough for a loaded machine.
   fn wait_for_lines(buf: &Buf, prefix: &str, n: usize) {
