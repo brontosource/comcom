@@ -202,6 +202,13 @@ mod tests {
   }
 
   #[test]
+  fn bare_cmake_without_a_build_dir_fails() {
+    let (_t, r) = root();
+    let a = parse(&["comcom", "cmake"]);
+    assert!(find_build_dir(&r, a.build_dir.as_deref()).is_err());
+  }
+
+  #[test]
   fn detect_ignores_other_source_tree() {
     let (_t, r) = root();
     fake_cmake(&r.join("build"), &r.join("elsewhere"));
