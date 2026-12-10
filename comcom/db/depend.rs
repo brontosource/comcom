@@ -23,12 +23,20 @@ impl Db {
       return Db(vec![]);
     }
 
-    let results = parallel_dependency_results(self.entries(), &files);
+    let total = self.entries().len();
+    let counter =
+      output::counted("Scanning dependencies", self.entries().len() as u64);
+    let results = parallel_dependency_results(self.entries(), &files, &counter);
     if let Some(warning) = summarize(&results) {
       output::warn(&warning);
     }
     let mut keep = results.iter().map(|r| !matches!(r, Ok(false)));
     self.retain(|_| keep.next().unwrap_or(true));
+    counter.done_with(format!(
+      "Scanned dependencies: {} of {} commands affected",
+      output::with_commas(self.entries().len()),
+      output::with_commas(total)
+    ));
     self
   }
 }
@@ -89,6 +97,7 @@ fn summarize(results: &[Result<bool, DependencyError>]) -> Option<String> {
 fn parallel_dependency_results(
   entries: &[Entry],
   files: &ChangedFiles,
+  counter: &output::Counter,
 ) -> Vec<Result<bool, DependencyError>> {
   let next = AtomicUsize::new(0);
   let num_workers = std::thread::available_parallelism()
@@ -107,6 +116,7 @@ fn parallel_dependency_results(
                 return local_results;
               };
               local_results.push((i, entry.depends_on(files)));
+              counter.inc(1);
             }
           })
         })
