@@ -15,6 +15,7 @@ rust_library(
         "progress/quiet.rs",
         "progress/plain.rs",
         "tool/capture.rs",
+        "tool/frame.rs",
         "tool/lines.rs",
         "tool/mod.rs",
     ],

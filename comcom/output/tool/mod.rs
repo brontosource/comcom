@@ -8,6 +8,7 @@ use crate::progress::Renderer;
 use crate::progress::Step;
 
 mod capture;
+mod frame;
 mod lines;
 
 use capture::Capture;
