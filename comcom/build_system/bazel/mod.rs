@@ -43,6 +43,13 @@ impl BuildSystem for Bazel {
     WORKSPACE_MARKERS.iter().any(|m| root.join(m).is_file())
   }
 
+  fn summary(&self, _root: &Path) -> output::BuildSummary {
+    output::BuildSummary {
+      tool: "bazel",
+      subject: self.patterns.join(" "),
+    }
+  }
+
   fn generate(&self) -> Result<Db> {
     let root = self.workspace_root()?;
     let db = Db::normalize(self.aquery()?.compile_commands(&root))?;
@@ -194,6 +201,29 @@ mod tests {
     // A directory named like a marker is not a marker.
     fs::create_dir(t.path().join("WORKSPACE")).unwrap();
     assert!(!Bazel::exists_in(t.path()));
+  }
+
+  fn bazel(patterns: &[&str]) -> Bazel {
+    Bazel {
+      bazel: PathBuf::from("bazel"),
+      patterns: patterns.iter().map(|p| p.to_string()).collect(),
+      build_deps: false,
+      extra_args: Vec::new(),
+    }
+  }
+
+  #[test]
+  fn summary_for_default_patterns() {
+    // `comcom bazel` fills in `//...` when given no patterns.
+    let summary = bazel(&["//..."]).summary(Path::new("."));
+    assert_eq!(summary.tool, "bazel");
+    assert_eq!(summary.subject, "//...");
+  }
+
+  #[test]
+  fn summary_joins_patterns() {
+    let summary = bazel(&["//a/...", "-//a/b"]).summary(Path::new("."));
+    assert_eq!(summary.subject, "//a/... -//a/b");
   }
 
   fn expression(patterns: &[&str]) -> String {
