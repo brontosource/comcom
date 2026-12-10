@@ -43,12 +43,16 @@ impl Renderer for QuietRenderer {
     self.report(Severity::Advice, message);
   }
 
-  fn step(&self, _message: &str) -> Box<dyn Live> {
+  fn step(&self, _message: &str, _start_line: Option<&str>) -> Box<dyn Live> {
     Box::new(NullLive)
   }
 
   fn counted(&self, _message: &str, _len: u64) -> Box<dyn Live> {
     Box::new(NullLive)
+  }
+
+  fn captures_tool_output(&self) -> bool {
+    false
   }
 }
 
@@ -131,18 +135,24 @@ mod tests {
       tool: "bazel",
       subject: "//...".to_string(),
     });
-    let s = Step::start(&n, "Querying".to_string());
+    let s = Step::start(&n, "Querying".to_string(), None);
     s.set_message("Querying more");
     s.done();
-    Step::start(&n, "Again".to_string()).done_with("Done again");
-    drop(Step::start(&n, "Failing".to_string()));
+    Step::start(&n, "Again".to_string(), None).done_with("Done again");
+    drop(Step::start(&n, "Failing".to_string(), None));
     let r: miette::Result<()> =
-      Step::start(&n, "Finishing".to_string()).finish(Err(miette!("x")));
+      Step::start(&n, "Finishing".to_string(), None).finish(Err(miette!("x")));
     assert!(r.is_err());
     let c = Counter::start(&n, "Scanning".to_string(), 4);
     c.inc(4);
     c.done_with("Scanned");
     drop(Counter::start(&n, "Dropped".to_string(), 4));
     assert_eq!(buf.text(), "");
+  }
+
+  #[test]
+  fn does_not_capture_tool_output() {
+    let (n, _) = quiet();
+    assert!(!n.captures_tool_output());
   }
 }

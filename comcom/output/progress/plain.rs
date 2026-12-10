@@ -153,8 +153,11 @@ impl Renderer for PlainRenderer {
     self.line(&format!("ℹ {message}"));
   }
 
-  fn step(&self, message: &str) -> Box<dyn Live> {
-    self.line(&format!("{message}..."));
+  fn step(&self, message: &str, start_line: Option<&str>) -> Box<dyn Live> {
+    match start_line {
+      Some(start) => self.line(start),
+      None => self.line(&format!("{message}...")),
+    }
     self.start(message, None)
   }
 
@@ -167,6 +170,10 @@ impl Renderer for PlainRenderer {
       last_decile: AtomicU64::new(0),
     };
     self.start(message, Some(count))
+  }
+
+  fn captures_tool_output(&self) -> bool {
+    true
   }
 }
 
@@ -270,7 +277,7 @@ mod tests {
   }
 
   fn step(p: &PlainRenderer, message: &str) -> Step {
-    Step::start(p, message.to_string())
+    Step::start(p, message.to_string(), None)
   }
 
   fn counted(p: &PlainRenderer, message: &str, len: u64) -> Counter {
@@ -293,6 +300,16 @@ mod tests {
     assert_eq!(lines[0], "Querying...");
     assert!(lines[1].starts_with("✓ Querying  "), "{}", lines[1]);
     assert!(lines[1].ends_with('s'), "{}", lines[1]);
+  }
+
+  #[test]
+  fn plain_step_with_start_line() {
+    let (p, buf) = plain();
+    Step::start(&*p, "Building".to_string(), Some("Building... (log: x)"))
+      .done();
+    let lines = buf.lines();
+    assert_eq!(lines[0], "Building... (log: x)");
+    assert!(lines[1].starts_with("✓ Building  "), "{}", lines[1]);
   }
 
   #[test]

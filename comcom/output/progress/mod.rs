@@ -28,10 +28,13 @@ pub(crate) trait Renderer: Send + Sync {
   fn success(&self, message: &str);
   fn warn(&self, message: &str);
   fn advise(&self, message: &str);
-  /// Starts a step showing `message`.
-  fn step(&self, message: &str) -> Box<dyn Live>;
+  /// Starts a step showing `message`. If provided, `start_line` is to be shown
+  /// when the step starts.
+  fn step(&self, message: &str, start_line: Option<&str>) -> Box<dyn Live>;
   /// Starts a step of `len` units of work.
   fn counted(&self, message: &str, len: u64) -> Box<dyn Live>;
+  /// Whether a build tool run in a step has its output captured.
+  fn captures_tool_output(&self) -> bool;
 }
 
 /// A running step or counter.
@@ -76,9 +79,13 @@ pub struct Step {
 
 impl Step {
   /// Starts a step on `renderer`; see [`Renderer::step`].
-  pub(crate) fn start(renderer: &dyn Renderer, message: String) -> Step {
+  pub(crate) fn start(
+    renderer: &dyn Renderer,
+    message: String,
+    start_line: Option<&str>,
+  ) -> Step {
     Step {
-      live: renderer.step(&message),
+      live: renderer.step(&message, start_line),
       message: Mutex::new(message),
       ended: false,
     }
@@ -173,7 +180,7 @@ pub fn summary(summary: &BuildSummary) {
 }
 
 pub fn step(message: impl Into<String>) -> Step {
-  Step::start(&**global(), message.into())
+  Step::start(&**global(), message.into(), None)
 }
 
 pub fn counted(message: impl Into<String>, len: u64) -> Counter {

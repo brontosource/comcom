@@ -1,5 +1,5 @@
 {
-  "checksum": "c4bb729ce2202ae1d75c84aa4fd3beb94d95e7d3b1b34ffbed75d994f7b7eb80",
+  "checksum": "f73b0bb80f7d85c9ebcb289803e1a34b11fcdd5b1dcdf5781b89b7b820c3d9fe",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1698,6 +1698,65 @@
       ],
       "version": "1.0.5"
     },
+    "console 0.16.8": {
+      "common_attrs": {
+        "crate_features": [
+          "alloc",
+          "ansi-parsing",
+          "default",
+          "std",
+          "unicode-width"
+        ],
+        "deps": {
+          "common": [
+            {
+              "id": "libc 0.2.191",
+              "target": "libc"
+            },
+            {
+              "id": "unicode-width 0.2.3",
+              "target": "unicode_width"
+            }
+          ],
+          "selects": {
+            "cfg(windows)": [
+              {
+                "id": "encode_unicode 1.0.0",
+                "target": "encode_unicode"
+              },
+              {
+                "id": "windows-link 0.101.0",
+                "target": "windows_link"
+              }
+            ]
+          }
+        },
+        "edition": "2024"
+      },
+      "library_target_name": "console",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "console",
+      "package_url": "https://github.com/console-rs/console",
+      "repository": {
+        "Http": {
+          "sha256": "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3",
+          "url": "https://static.crates.io/crates/console/0.16.8/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "console",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.16.8"
+    },
     "constant_time_eq 0.6.2": {
       "build_script_attrs": {
         "proc_macro_deps": [
@@ -2489,6 +2548,10 @@
             "target": "clap"
           },
           {
+            "id": "console 0.16.8",
+            "target": "console"
+          },
+          {
             "id": "libc 0.2.191",
             "target": "libc"
           },
@@ -2748,6 +2811,39 @@
         }
       ],
       "version": "0.6.1"
+    },
+    "encode_unicode 1.0.0": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "encode_unicode",
+      "license": "Apache-2.0 OR MIT",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "encode_unicode",
+      "package_url": "https://github.com/tormol/encode_unicode",
+      "repository": {
+        "Http": {
+          "sha256": "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0",
+          "url": "https://static.crates.io/crates/encode_unicode/1.0.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "encode_unicode",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "1.0.0"
     },
     "env_filter 2.1.0": {
       "common_attrs": {
@@ -8652,6 +8748,35 @@
       ],
       "version": "1.0.0"
     },
+    "windows-link 0.101.0": {
+      "common_attrs": {
+        "edition": "2024"
+      },
+      "library_target_name": "windows_link",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "license-apache-2.0",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "windows-link",
+      "package_url": "https://github.com/microsoft/windows-rs",
+      "repository": {
+        "Http": {
+          "sha256": "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4",
+          "url": "https://static.crates.io/crates/windows-link/0.101.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "windows_link",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.101.0"
+    },
     "windows-link 0.2.1": {
       "common_attrs": {
         "edition": "2021"
@@ -9172,6 +9297,7 @@
   },
   "direct_deps": [
     "clap 4.6.10",
+    "console 0.16.8",
     "libc 0.2.191",
     "miette 7.6.0",
     "serde 1.0.229",
