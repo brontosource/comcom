@@ -13,6 +13,7 @@ rust_library(
         "lib.rs",
         "progress/mod.rs",
         "progress/quiet.rs",
+        "tool/mod.rs",
     ],
     deps = [
         "@crates//:miette",

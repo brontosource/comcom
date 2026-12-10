@@ -7,6 +7,7 @@ use miette::IntoDiagnostic;
 use miette::Result;
 
 mod progress;
+mod tool;
 
 pub use progress::advise;
 pub use progress::counted;
@@ -17,6 +18,8 @@ pub use progress::warn;
 pub use progress::BuildSummary;
 pub use progress::Counter;
 pub use progress::Step;
+pub use tool::Streams;
+pub use tool::ToolStep;
 
 /// Returns `n` written with a comma between each group of three digits.
 pub fn with_commas(n: usize) -> String {
