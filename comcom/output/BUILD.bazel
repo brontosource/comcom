@@ -11,6 +11,8 @@ rust_library(
     name = "output",
     srcs = [
         "lib.rs",
+        "progress/mod.rs",
+        "progress/quiet.rs",
     ],
     deps = [
         "@crates//:miette",
