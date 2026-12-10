@@ -60,18 +60,14 @@ impl Make {
   #[cfg(target_os = "linux")]
   fn snapshot(&self) -> Result<(Db, Warnings)> {
     use std::process::Command;
-    use std::process::Stdio;
 
     let mut cmd = Command::new(&self.make);
     // Make only runs the compiles of targets that are out of date, so all of
     // them are rebuilt.
-    cmd
-      .arg("-B")
-      .args(&self.args)
-      .stdin(Stdio::null())
-      // Keeps comcom's own stdout empty.
-      .stdout(std::io::stderr());
-    crate::ptrace::snapshot(cmd, "Make build")
+    cmd.arg("-B").args(&self.args);
+    let message =
+      format!("Running and tracing make -B {}", self.args.join(" "));
+    crate::ptrace::snapshot(cmd, "Make build", message.trim_end())
   }
 }
 
