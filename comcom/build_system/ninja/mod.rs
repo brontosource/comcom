@@ -182,6 +182,24 @@ mod tests {
   }
 
   #[test]
+  fn failing_build_output_is_in_the_error() {
+    let t = build_dir("", "gen.h: gen\na.o: cc\nall: phony\n");
+    let compdb = format!(
+      r#"[{{"directory": "{}", "command": "cc -c a.c -o a.o",
+            "file": "a.c", "output": "a.o"}}]"#,
+      t.path().display()
+    );
+    fs::write(t.path().join("compdb.json"), compdb).unwrap();
+    fs::write(t.path().join("inputs"), "a.c\0gen.h\0").unwrap();
+    fs::write(t.path().join("fail"), "").unwrap();
+    let err = fake(t.path(), true).generate().unwrap_err();
+    let err = format!("{err:?}");
+    assert!(err.contains("Ninja build failed"), "{err}");
+    assert!(err.contains("ninja: error: boom"), "{err}");
+    assert!(err.contains("Full output:"), "{err}");
+  }
+
+  #[test]
   fn generate_without_build_ninja_is_an_error() {
     let t = tempfile::tempdir().unwrap();
     let err = fake(t.path(), false).generate().unwrap_err();

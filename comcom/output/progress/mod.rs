@@ -7,12 +7,11 @@ use std::sync::MutexGuard;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub(crate) mod quiet;
-// Only tests use it until the display picks it in `global`.
-#[cfg_attr(not(test), allow(dead_code))]
+use console::Term;
+
 pub(crate) mod plain;
-// Only tests use it until the display picks it in `global`.
 #[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod quiet;
 pub(crate) mod terminal;
 
 /// Description of what a run of `comcom` is building. `Renderer` impls may use
@@ -82,7 +81,14 @@ pub(crate) fn format_duration(d: Duration) -> String {
 pub(crate) fn global() -> &'static Arc<dyn Renderer> {
   static GLOBAL: OnceLock<Arc<dyn Renderer>> = OnceLock::new();
   GLOBAL.get_or_init(|| {
-    Arc::new(quiet::QuietRenderer::new(Box::new(std::io::stderr())))
+    if Term::stderr().is_term() {
+      Arc::new(terminal::Terminal::new())
+    } else {
+      plain::PlainRenderer::new(
+        Box::new(std::io::stderr()),
+        Duration::from_secs(60),
+      )
+    }
   })
 }
 
