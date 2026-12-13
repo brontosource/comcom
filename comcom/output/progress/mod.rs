@@ -1,6 +1,6 @@
 //! The progress display: a build summary, steps with their outcome and time,
 //! counted steps, and messages.
- 
+
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
