@@ -2,23 +2,33 @@ use std::io::Write;
 use std::path::Path;
 
 use miette::bail;
-use miette::miette;
 use miette::Context;
 use miette::IntoDiagnostic;
 use miette::Result;
-use miette::Severity;
 
-/// Prints `message` to stderr as a miette report of the given `severity`.
-fn report(severity: Severity, message: &str) {
-  eprintln!("{:?}", miette!(severity = severity, "{message}"));
-}
+mod progress;
 
-pub fn advise(message: &str) {
-  report(Severity::Advice, message)
-}
+pub use progress::advise;
+pub use progress::counted;
+pub use progress::step;
+pub use progress::success;
+pub use progress::summary;
+pub use progress::warn;
+pub use progress::BuildSummary;
+pub use progress::Counter;
+pub use progress::Step;
 
-pub fn warn(message: &str) {
-  report(Severity::Warning, message)
+/// Returns `n` written with a comma between each group of three digits.
+pub fn with_commas(n: usize) -> String {
+  let digits = n.to_string();
+  let mut out = String::new();
+  for (i, c) in digits.chars().enumerate() {
+    if i > 0 && (digits.len() - i) % 3 == 0 {
+      out.push(',');
+    }
+    out.push(c);
+  }
+  out
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -114,6 +124,13 @@ mod tests {
   use std::time::UNIX_EPOCH;
 
   use super::*;
+
+  #[test]
+  fn thousands_separator() {
+    assert_eq!(with_commas(8310), "8,310");
+    assert_eq!(with_commas(12), "12");
+    assert_eq!(with_commas(1_000_000), "1,000,000");
+  }
 
   #[test]
   fn writes_new_file() {
