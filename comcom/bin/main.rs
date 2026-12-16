@@ -7,6 +7,7 @@ mod cli;
 mod cmake;
 mod common;
 mod make;
+mod meson;
 mod ninja;
 mod trace;
 
@@ -32,6 +33,7 @@ fn run(cli: cli::Cli) -> Result<()> {
     cli::Cmd::Bazel(args) => (args.build_system()?, &args.common, false),
     cli::Cmd::Cmake(args) => (args.build_system()?, &args.common, false),
     cli::Cmd::Make(args) => (args.build_system()?, &args.common, false),
+    cli::Cmd::Meson(args) => (args.build_system()?, &args.common, false),
     cli::Cmd::Ninja(args) => (args.build_system()?, &args.common, false),
     // Traced builds record only the compilations that were run. If a build
     // system doesn't run a compilation because it was already cached, we may

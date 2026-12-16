@@ -4,6 +4,7 @@ use std::path::Path;
 use build_system::bazel::Bazel;
 use build_system::cmake::Cmake;
 use build_system::make::Make;
+use build_system::meson::Meson;
 use build_system::ninja::Ninja;
 use build_system::BuildSystem;
 use clap::Parser;
@@ -15,6 +16,7 @@ use crate::bazel;
 use crate::cmake;
 use crate::common::CommonArgs;
 use crate::make;
+use crate::meson;
 use crate::ninja;
 use crate::trace;
 
@@ -40,6 +42,8 @@ pub(crate) enum Cmd {
   /// Run a `make` build and snapshot the compile commands it runs (Linux
   /// only).
   Make(make::Args),
+  /// Snapshot the compile commands of a configured Meson build directory.
+  Meson(meson::Args),
   /// Snapshot the compile commands in a build.ninja.
   Ninja(ninja::Args),
   /// Run a build command and snapshot the compile commands it runs (Linux
@@ -59,7 +63,7 @@ struct Detectable {
   command: fn(CommonArgs) -> Cmd,
 }
 
-const DETECTABLE: [Detectable; 4] = [
+const DETECTABLE: [Detectable; 5] = [
   Detectable {
     name: "bazel",
     detect: Bazel::exists_in,
@@ -77,6 +81,11 @@ const DETECTABLE: [Detectable; 4] = [
     // we simply don't detect make if we would have detected cmake.
     detect: |path| Make::exists_in(path) && !Cmake::exists_in(path),
     command: |common| Cmd::Make(make::Args::with_defaults(common)),
+  },
+  Detectable {
+    name: "meson",
+    detect: Meson::exists_in,
+    command: |common| Cmd::Meson(meson::Args::with_defaults(common)),
   },
   Detectable {
     name: "ninja",
@@ -272,6 +281,24 @@ mod tests {
     };
     assert!(a.build_dir.is_none());
     assert_eq!(a.common.output, Some(PathBuf::from("x.json")));
+  }
+
+  #[test]
+  fn detects_meson() {
+    let Cmd::Meson(a) = detect(&["meson.build"]).unwrap() else {
+      panic!("not meson");
+    };
+    assert!(a.build_dir.is_none() && a.ninja.is_none());
+    assert_eq!(a.common.output, Some(PathBuf::from("x.json")));
+  }
+
+  #[test]
+  fn detects_meson_and_cmake_as_several() {
+    let Err(e) = detect(&["meson.build", "CMakeLists.txt"]) else {
+      panic!("detected one build system");
+    };
+    let e = format!("{e:?}");
+    assert!(e.contains("cmake, meson"), "{e}");
   }
 
   #[test]
