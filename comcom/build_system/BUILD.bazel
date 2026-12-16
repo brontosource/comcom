@@ -22,8 +22,9 @@ rust_library(
         "exit.rs",
         "lib.rs",
         "make/mod.rs",
+        "meson.rs",
         "ninja/mod.rs",
-        "ninja/tool.rs",
+        "ninja_tool/mod.rs",
         "ptrace/analyze.rs",
         "ptrace/mod.rs",
         "ptrace/pid.rs",
@@ -50,7 +51,7 @@ rust_test(
     data = [
         "cmake/generator/testdata/failing_make.sh",
         "cmake/generator/testdata/fake_make.sh",
-        "ninja/testdata/fake_ninja.sh",
+        "ninja_tool/testdata/fake_ninja.sh",
     ],
     deps = ["@crates//:tempfile"],
 )

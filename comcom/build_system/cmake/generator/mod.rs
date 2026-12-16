@@ -8,8 +8,8 @@ use miette::miette;
 use miette::Result;
 
 use super::Cache;
-use crate::ninja::tool::Generated;
-use crate::ninja::tool::Ninja;
+use crate::ninja_tool::Generated;
+use crate::ninja_tool::Ninja;
 
 mod make;
 

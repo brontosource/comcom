@@ -9,9 +9,8 @@ use db::Db;
 use miette::Result;
 
 use crate::classify;
+use crate::ninja_tool;
 use crate::BuildSystem;
-
-pub(crate) mod tool;
 
 pub struct Ninja {
   /// The `ninja` program.
@@ -42,7 +41,10 @@ impl BuildSystem for Ninja {
         self.build_dir.display()
       );
     }
-    let ninja = tool::Ninja::new(self.ninja.clone(), tool::Generated::AnyRule);
+    let ninja = ninja_tool::Ninja::new(
+      self.ninja.clone(),
+      ninja_tool::Generated::AnyRule,
+    );
     ninja.refresh(&self.build_dir)?;
     let step = output::step("Listing build commands (ninja -t compdb)");
     let commands = step.finish(ninja.compdb(&self.build_dir))?;
@@ -117,7 +119,7 @@ mod tests {
   /// "Text file busy" when another test thread starts a process meanwhile.
   fn fake(build_dir: &Path, build_deps: bool) -> Ninja {
     Ninja {
-      ninja: crate::testdata("ninja/testdata/fake_ninja.sh"),
+      ninja: crate::testdata("ninja_tool/testdata/fake_ninja.sh"),
       build_dir: build_dir.to_path_buf(),
       build_deps,
     }
