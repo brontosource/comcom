@@ -143,6 +143,9 @@ mod tests {
     let r: miette::Result<()> =
       Step::start(&n, "Finishing".to_string(), None).finish(Err(miette!("x")));
     assert!(r.is_err());
+    let s = Step::start(&n, "Boxed".to_string(), None);
+    assert!(s.add_box().is_none());
+    s.done();
     let c = Counter::start(&n, "Scanning".to_string(), 4);
     c.inc(4);
     c.done_with("Scanned");
