@@ -1,9 +1,16 @@
+//! The progress display: a build summary, steps with their outcome and time,
+//! counted steps, and messages.
+
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 pub(crate) mod quiet;
+// Only tests use it until the display picks it in `global`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod plain;
 
 /// Description of what a run of `comcom` is building. `Renderer` impls may use
 /// this in their display. This information should not be relied upon for
@@ -39,6 +46,17 @@ pub(crate) trait Live: Send + Sync {
 /// this runs from `Drop`, where a panic could abort during unwinding.
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
   m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Formats `d` as `2.4s` below a minute and `3m 12s` from a minute on.
+pub(crate) fn format_duration(d: Duration) -> String {
+  let tenths = (d.as_secs_f64() * 10.0).round() as u64;
+  if tenths < 600 {
+    format!("{}.{}s", tenths / 10, tenths % 10)
+  } else {
+    let secs = d.as_secs().max(60);
+    format!("{}m {}s", secs / 60, secs % 60)
+  }
 }
 
 pub(crate) fn global() -> &'static Arc<dyn Renderer> {
@@ -177,6 +195,21 @@ pub fn advise(message: &str) {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn format_duration_values() {
+    assert_eq!(format_duration(Duration::from_millis(2400)), "2.4s");
+    assert_eq!(format_duration(Duration::from_secs(59)), "59.0s");
+    assert_eq!(format_duration(Duration::from_secs(192)), "3m 12s");
+  }
+
+  #[test]
+  fn format_duration_rounding_never_prints_sixty_seconds() {
+    assert_eq!(format_duration(Duration::from_millis(59_940)), "59.9s");
+    assert_eq!(format_duration(Duration::from_millis(59_960)), "1m 0s");
+    assert_eq!(format_duration(Duration::from_millis(59_999)), "1m 0s");
+    assert_eq!(format_duration(Duration::from_secs(60)), "1m 0s");
+  }
 
   #[test]
   fn step_and_counter_have_the_expected_auto_traits() {
