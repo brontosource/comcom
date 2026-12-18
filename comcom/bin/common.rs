@@ -7,7 +7,6 @@ use miette::bail;
 use miette::Context;
 use miette::IntoDiagnostic;
 use miette::Result;
-use output::advise;
 use output::is_up_to_date;
 use output::warn;
 use output::write_if_changed;
@@ -114,15 +113,17 @@ impl CommonArgs {
     let contents = db.render()?;
     let shown = path.display();
 
-    if is_up_to_date(&path, &contents)? {
-      advise(&format!("{shown} is up to date"));
+    let step = output::step(format!("Checking {shown}"));
+    step.finish(if is_up_to_date(&path, &contents)? {
       Ok(())
     } else {
-      bail!(
+      Err(miette::miette!(
         help = "Run without `--check` to update it",
         "{shown} is out of date"
-      );
-    }
+      ))
+    })?;
+    output::success(&format!("{shown} is up to date"));
+    Ok(())
   }
 
   fn do_write(&self, db: Db, backup: bool) -> Result<()> {
@@ -140,7 +141,9 @@ impl CommonArgs {
       .symlink_metadata()
       .is_ok_and(|m| m.file_type().is_symlink());
 
-    let message = match write_if_changed(&path, &contents)? {
+    let step = output::step(format!("Writing {shown}"));
+    let outcome = step.finish(write_if_changed(&path, &contents))?;
+    let message = match outcome {
       WriteOutcome::Written => {
         if was_symlink {
           // `write_if_changed` renames a temp file over `path`, which replaces
@@ -153,7 +156,7 @@ impl CommonArgs {
         format!("{shown} unchanged ({} entries)", db.len())
       }
     };
-    advise(&message);
+    output::success(&message);
     Ok(())
   }
 }

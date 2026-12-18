@@ -24,9 +24,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: cli::Cli) -> Result<()> {
+  let root = common::current_dir()?;
   let cmd = match cli.cmd {
     Some(cmd) => cmd,
-    None => cli::Cmd::detect(&common::current_dir()?, cli.common)?,
+    None => cli::Cmd::detect(&root, cli.common)?,
   };
   let (build_system, common, backup) = match &cmd {
     cli::Cmd::Bazel(args) => (args.build_system()?, &args.common, false),
@@ -41,6 +42,7 @@ fn run(cli: cli::Cli) -> Result<()> {
     // `compile_commands.json` file.
     cli::Cmd::Trace(args) => (args.build_system()?, &args.common, true),
   };
+  output::summary(&build_system.summary(&root));
 
   // Read changed files before generating, so a bad `--changed` fails before any
   // resources are spent on build runs.
