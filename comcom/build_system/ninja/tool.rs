@@ -15,9 +15,11 @@ use miette::IntoDiagnostic;
 use miette::Result;
 use output::advise;
 use output::warn;
+use output::ToolStep;
 use semver::SemVer;
 
 use crate::run::run_build;
+use crate::run::tool_name;
 
 /// Which outputs of a Ninja build are generated files that compiles may need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,15 +47,35 @@ impl Ninja {
   /// describes (and anything written alongside it) is current. Does nothing
   /// when no build statement produces `build.ninja`.
   pub(crate) fn refresh(&self, build_dir: &Path) -> Result<()> {
+    self.refresh_as("Refreshing build.ninja", build_dir)
+  }
+
+  /// [`Ninja::refresh`], as a step showing `message`.
+  pub(crate) fn refresh_as(
+    &self,
+    message: &str,
+    build_dir: &Path,
+  ) -> Result<()> {
+    let step = self.start(message)?;
+    let r = self.refresh_in(&step, build_dir);
+    step.finish(r)
+  }
+
+  fn refresh_in(&self, step: &ToolStep, build_dir: &Path) -> Result<()> {
     let targets = self.run(build_dir, &["-t", "targets", "all"])?;
     let regenerates = targets
       .lines()
       .filter_map(|l| l.rsplit_once(": "))
       .any(|(path, rule)| path == "build.ninja" && rule.trim() != "phony");
     if regenerates {
-      self.build(build_dir, &["build.ninja".to_string()])?;
+      self.build(step, build_dir, &["build.ninja".to_string()])?;
     }
     Ok(())
+  }
+
+  /// Starts a step showing `message` for running this Ninja.
+  fn start(&self, message: &str) -> Result<ToolStep> {
+    ToolStep::start(message, &tool_name(&self.ninja, "ninja"))
   }
 
   /// Builds the generated files (such as headers) that compilations in `db`
@@ -63,16 +85,22 @@ impl Ninja {
     build_dir: &Path,
     db: &Db,
   ) -> Result<()> {
-    if self.supports_inputs_query() {
+    let only_generated = self.supports_inputs_query();
+    if only_generated {
       advise("Building generated files (via ninja)");
-      self.build_only_generated(build_dir, db)
     } else {
       advise(
         "Generating build inputs requires a full rebuild (ninja version < \
          1.13)",
       );
-      self.build_all(build_dir)
     }
+    let step = self.start("Building generated headers")?;
+    let r = if only_generated {
+      self.build_only_generated(&step, build_dir, db)
+    } else {
+      self.build_all(&step, build_dir)
+    };
+    step.finish(r)
   }
 
   /// The commands of every build statement in `build_dir`, as `ninja -t
@@ -87,23 +115,34 @@ impl Ninja {
 
   /// Builds `targets` (in chunks, to stay under ARG_MAX), doing nothing when
   /// there are none.
-  fn build(&self, build_dir: &Path, targets: &[String]) -> Result<()> {
+  fn build(
+    &self,
+    step: &ToolStep,
+    build_dir: &Path,
+    targets: &[String],
+  ) -> Result<()> {
     for chunk in chunk_by_len(targets, MAX_ARGS_BYTES) {
-      self.build_chunk(build_dir, chunk)?;
+      self.build_chunk(step, build_dir, chunk)?;
     }
     Ok(())
   }
 
   /// A plain full build (`ninja` with no targets).
-  fn build_all(&self, build_dir: &Path) -> Result<()> {
-    self.build_chunk(build_dir, &[])
+  fn build_all(&self, step: &ToolStep, build_dir: &Path) -> Result<()> {
+    self.build_chunk(step, build_dir, &[])
   }
 
-  /// Runs `ninja -C <build_dir> <targets>` with Ninja's stdout sent to
-  /// comcom's stderr, so comcom's own stdout stays empty. With no targets this
-  /// builds Ninja's defaults.
-  fn build_chunk(&self, build_dir: &Path, targets: &[String]) -> Result<()> {
+  /// Runs `ninja -C <build_dir> <targets>` with its output set up by `step`,
+  /// so comcom's own stdout stays empty. With no targets this builds Ninja's
+  /// defaults. The command is dropped on return, before `step` ends.
+  fn build_chunk(
+    &self,
+    step: &ToolStep,
+    build_dir: &Path,
+    targets: &[String],
+  ) -> Result<()> {
     run_build(
+      step,
       Command::new(&self.ninja)
         .arg("-C")
         .arg(build_dir)
@@ -137,9 +176,14 @@ impl Ninja {
   }
 
   /// Builds the custom-command outputs the compilations in `db` need.
-  fn build_only_generated(&self, build_dir: &Path, db: &Db) -> Result<()> {
+  fn build_only_generated(
+    &self,
+    step: &ToolStep,
+    build_dir: &Path,
+    db: &Db,
+  ) -> Result<()> {
     let objects = objects(db, build_dir);
-    let mapped = self.build_generated(build_dir, &objects)?;
+    let mapped = self.build_generated(step, build_dir, &objects)?;
     if mapped == 0 && !db.is_empty() {
       warn(
         "Could not map any database entry to a Ninja target; \
@@ -153,7 +197,12 @@ impl Ninja {
   /// `-t inputs` rejects unknown targets, so objects Ninja does not know about
   /// are dropped first. Returns how many objects Ninja knew. Runs `ninja -t
   /// targets all` once.
-  fn build_generated(&self, dir: &Path, objects: &[String]) -> Result<usize> {
+  fn build_generated(
+    &self,
+    step: &ToolStep,
+    dir: &Path,
+    objects: &[String],
+  ) -> Result<usize> {
     let targets_all = &self.run(dir, &["-t", "targets", "all"])?;
 
     let targets_all = targets_all.lines().filter_map(|l| l.rsplit_once(": "));
@@ -166,7 +215,7 @@ impl Ninja {
       .collect::<Vec<_>>();
     let deps =
       self.generated_deps(dir, targets_all, &objects_known_to_ninja)?;
-    self.build(dir, &deps)?;
+    self.build(step, dir, &deps)?;
     Ok(objects_known_to_ninja.len())
   }
 

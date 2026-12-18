@@ -44,7 +44,7 @@ pub(super) fn from_cache(cache: &Cache) -> Result<Box<dyn Generator>> {
 
 impl Generator for Ninja {
   fn refresh(&self, build_dir: &Path) -> Result<()> {
-    Ninja::refresh(self, build_dir)
+    self.refresh_as("Refreshing the build (ninja)", build_dir)
   }
 
   fn build_generated_inputs(&self, build_dir: &Path, db: &Db) -> Result<()> {

@@ -44,11 +44,17 @@ impl BuildSystem for Ninja {
     }
     let ninja = tool::Ninja::new(self.ninja.clone(), tool::Generated::AnyRule);
     ninja.refresh(&self.build_dir)?;
-    let analysis = classify::analyze_commands(ninja.compdb(&self.build_dir)?);
+    let step = output::step("Listing build commands (ninja -t compdb)");
+    let commands = step.finish(ninja.compdb(&self.build_dir))?;
+    let analysis = classify::analyze_commands(commands);
     for w in analysis.warnings.in_order() {
       output::warn(w);
     }
-    let db = Db::normalize(analysis.entries)?;
+    let step = output::step(format!(
+      "Normalizing {} commands",
+      output::with_commas(analysis.entries.len())
+    ));
+    let db = step.finish(Db::normalize(analysis.entries))?;
     if self.build_deps {
       ninja.build_generated_inputs(&self.build_dir, &db)?;
     }
