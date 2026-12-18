@@ -3,7 +3,9 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::Once;
 use std::sync::Weak;
+use std::time::Duration;
 use std::time::Instant;
 
 use super::format_duration;
@@ -12,18 +14,45 @@ use super::BuildSummary;
 use super::Live;
 use super::Renderer;
 
+/// A running step that the heartbeat reports on.
+struct Beat {
+  id: u64,
+  message: String,
+  started: Instant,
+  last_beat: Instant,
+}
+
+struct Heartbeat {
+  interval: Duration,
+  running: Mutex<Vec<Beat>>,
+  next_id: AtomicU64,
+  thread: Once,
+}
+
 /// Writes the display as lines to `out`.
 pub(crate) struct PlainRenderer {
   out: Mutex<Box<dyn Write + Send>>,
-  /// This renderer, for the steps it starts to refer back to.
+  /// This renderer, for the steps it starts and its heartbeat thread to refer
+  /// back to.
   this: Weak<PlainRenderer>,
+  heartbeat: Heartbeat,
 }
 
 impl PlainRenderer {
-  /// A renderer writing to `out`.
-  pub(crate) fn new(out: Box<dyn Write + Send>) -> Arc<PlainRenderer> {
+  /// A renderer writing to `out` that reports on each step every `heartbeat`
+  /// while it runs.
+  pub(crate) fn new(
+    out: Box<dyn Write + Send>,
+    heartbeat: Duration,
+  ) -> Arc<PlainRenderer> {
     Arc::new_cyclic(|this| PlainRenderer {
       out: Mutex::new(out),
+      heartbeat: Heartbeat {
+        interval: heartbeat,
+        running: Mutex::new(Vec::new()),
+        next_id: AtomicU64::new(0),
+        thread: Once::new(),
+      },
       this: this.clone(),
     })
   }
@@ -33,13 +62,76 @@ impl PlainRenderer {
     let _ = writeln!(out, "{text}");
   }
 
-  /// Returns the live state of a step just started.
-  fn start(&self, count: Option<Count>) -> Box<dyn Live> {
+  /// Starts reporting on a running step, starting the heartbeat thread on
+  /// first use, and returns the step's live state.
+  fn start(&self, message: &str, count: Option<Count>) -> Box<dyn Live> {
+    let heartbeat = &self.heartbeat;
+    let id = heartbeat.next_id.fetch_add(1, Ordering::Relaxed);
+    let now = Instant::now();
+    lock(&heartbeat.running).push(Beat {
+      id,
+      message: message.to_string(),
+      started: now,
+      last_beat: now,
+    });
+    heartbeat.thread.call_once(|| {
+      let weak = self.this.clone();
+      let interval = heartbeat.interval;
+      // If the thread can't be spawned, there are simply no heartbeats.
+      let _ = std::thread::Builder::new()
+        .name("comcom-heartbeat".into())
+        .spawn(move || PlainRenderer::heartbeat_loop(weak, interval / 4));
+    });
     Box::new(PlainLive {
       plain: self.this.upgrade().expect("a renderer outlives its calls"),
-      start: Instant::now(),
+      beat_id: id,
+      start: now,
       count,
     })
+  }
+
+  /// Stops reporting on `id`. Once this returns, no further heartbeat for it
+  /// is printed.
+  fn unregister(&self, id: u64) {
+    lock(&self.heartbeat.running).retain(|b| b.id != id);
+  }
+
+  fn set_beat_message(&self, id: u64, message: &str) {
+    if let Some(b) = lock(&self.heartbeat.running)
+      .iter_mut()
+      .find(|b| b.id == id)
+    {
+      b.message = message.to_string();
+    }
+  }
+
+  fn heartbeat_loop(plain: Weak<PlainRenderer>, period: Duration) {
+    loop {
+      std::thread::sleep(period);
+      // Holding only a weak reference lets an abandoned renderer shut the
+      // thread down.
+      let Some(plain) = plain.upgrade() else {
+        return;
+      };
+      plain.beat();
+    }
+  }
+
+  /// Prints a "still running" line for each step that has gone a full
+  /// interval without printing one. The registry lock is held while printing,
+  /// so `unregister` orders every heartbeat before the step's final line.
+  fn beat(&self) {
+    let mut running = lock(&self.heartbeat.running);
+    for b in running.iter_mut() {
+      if b.last_beat.elapsed() >= self.heartbeat.interval {
+        b.last_beat = Instant::now();
+        self.line(&format!(
+          "{}... still running ({})",
+          b.message,
+          format_duration(b.started.elapsed())
+        ));
+      }
+    }
   }
 }
 
@@ -63,7 +155,7 @@ impl Renderer for PlainRenderer {
 
   fn step(&self, message: &str) -> Box<dyn Live> {
     self.line(&format!("{message}..."));
-    self.start(None)
+    self.start(message, None)
   }
 
   fn counted(&self, message: &str, len: u64) -> Box<dyn Live> {
@@ -74,7 +166,7 @@ impl Renderer for PlainRenderer {
       pos: AtomicU64::new(0),
       last_decile: AtomicU64::new(0),
     };
-    self.start(Some(count))
+    self.start(message, Some(count))
   }
 }
 
@@ -90,15 +182,16 @@ struct Count {
 /// A running step or counter.
 struct PlainLive {
   plain: Arc<PlainRenderer>,
+  beat_id: u64,
   start: Instant,
   /// The progress of a counter; `None` for a step.
   count: Option<Count>,
 }
 
 impl Live for PlainLive {
-  /// A step's message is only printed when it ends, which `Step` passes to
-  /// `finish`.
-  fn set_message(&self, _message: &str) {}
+  fn set_message(&self, message: &str) {
+    self.plain.set_beat_message(self.beat_id, message);
+  }
 
   fn inc(&self, n: u64) {
     let Some(count) = &self.count else {
@@ -126,6 +219,7 @@ impl Live for PlainLive {
   }
 
   fn finish(&self, ok: bool, message: &str) {
+    self.plain.unregister(self.beat_id);
     let mark = if ok { "✓" } else { "✗" };
     let elapsed = format_duration(self.start.elapsed());
     self.plain.line(&format!("{mark} {message}  {elapsed}"));
@@ -163,8 +257,15 @@ mod tests {
   }
 
   fn plain() -> (Arc<PlainRenderer>, Buf) {
+    plain_with_heartbeat(3_600_000)
+  }
+
+  fn plain_with_heartbeat(heartbeat_ms: u64) -> (Arc<PlainRenderer>, Buf) {
     let buf = Buf::default();
-    let p = PlainRenderer::new(Box::new(buf.clone()));
+    let p = PlainRenderer::new(
+      Box::new(buf.clone()),
+      Duration::from_millis(heartbeat_ms),
+    );
     (p, buf)
   }
 
@@ -283,6 +384,97 @@ mod tests {
     p.advise("a");
     p.success("Wrote 3");
     assert!(!buf.text().contains('\x1b'), "{:?}", buf.text());
+  }
+
+  /// Waits until `buf` has at least `n` lines starting with `prefix`, failing
+  /// after a deadline generous enough for a loaded machine.
+  fn wait_for_lines(buf: &Buf, prefix: &str, n: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while buf.lines().iter().filter(|l| l.starts_with(prefix)).count() < n {
+      assert!(Instant::now() < deadline, "{:?}", buf.lines());
+      std::thread::sleep(Duration::from_millis(10));
+    }
+  }
+
+  #[test]
+  fn plain_heartbeat_for_long_step() {
+    let (p, buf) = plain_with_heartbeat(50);
+    let s = step(&p, "Building");
+    wait_for_lines(&buf, "Building... still running (", 2);
+    s.done();
+    let lines = buf.lines();
+    let beats: Vec<usize> = lines
+      .iter()
+      .enumerate()
+      .filter(|(_, l)| l.starts_with("Building... still running ("))
+      .map(|(i, _)| i)
+      .collect();
+    assert!(beats.len() >= 2, "{lines:?}");
+    let done = lines
+      .iter()
+      .position(|l| l.starts_with("✓ Building"))
+      .unwrap();
+    assert!(beats.iter().all(|&i| i < done), "{lines:?}");
+  }
+
+  #[test]
+  fn plain_heartbeat_uses_the_current_message() {
+    let (p, buf) = plain_with_heartbeat(50);
+    let s = step(&p, "Building");
+    s.set_message("Linking");
+    wait_for_lines(&buf, "Linking... still running (", 1);
+    s.done();
+    let lines = buf.lines();
+    assert!(
+      lines
+        .iter()
+        .any(|l| l.starts_with("Linking... still running (")),
+      "{lines:?}"
+    );
+    assert!(
+      !lines
+        .iter()
+        .any(|l| l.starts_with("Building... still running (")),
+      "{lines:?}"
+    );
+  }
+
+  #[test]
+  fn plain_heartbeat_for_long_counter() {
+    let (p, buf) = plain_with_heartbeat(50);
+    let c = counted(&p, "Scanning", 10);
+    wait_for_lines(&buf, "Scanning... still running (", 1);
+    c.done_with("Scanned");
+    let lines = buf.lines();
+    let beat = lines
+      .iter()
+      .position(|l| l.starts_with("Scanning... still running ("))
+      .unwrap();
+    let done = lines
+      .iter()
+      .position(|l| l.starts_with("✓ Scanned"))
+      .unwrap();
+    assert!(beat < done, "{lines:?}");
+  }
+
+  #[test]
+  fn plain_no_heartbeat_for_quick_step() {
+    let (p, buf) = plain_with_heartbeat(200);
+    let s = step(&p, "Building");
+    std::thread::sleep(Duration::from_millis(10));
+    s.done();
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(!buf.text().contains("still running"), "{:?}", buf.lines());
+  }
+
+  #[test]
+  fn plain_no_heartbeat_after_done() {
+    let (p, buf) = plain_with_heartbeat(50);
+    step(&p, "Building").done();
+    std::thread::sleep(Duration::from_millis(150));
+    let lines = buf.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].starts_with("✓ Building"), "{lines:?}");
   }
 
   #[test]
