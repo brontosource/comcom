@@ -60,15 +60,16 @@ impl Custom {
   #[cfg(target_os = "linux")]
   fn snapshot(&self) -> Result<(Db, Warnings)> {
     use std::process::Command;
-    use std::process::Stdio;
 
     let mut cmd = Command::new(&self.program);
-    cmd
-      .args(&self.args)
-      .stdin(Stdio::null())
-      // Keeps comcom's own stdout empty.
-      .stdout(std::io::stderr());
-    let (db, mut warnings) = crate::ptrace::snapshot(cmd, "Build command")?;
+    cmd.args(&self.args);
+    let message = format!(
+      "Running and tracing {} {}",
+      self.program.display(),
+      self.args.join(" ")
+    );
+    let (db, mut warnings) =
+      crate::ptrace::snapshot(cmd, "Build command", message.trim_end())?;
     if db.is_empty() {
       warnings.push(
         "the build command ran no compilations; was the build already up to date?",
