@@ -164,6 +164,16 @@ mod tests {
   }
 
   #[test]
+  fn failing_build_output_is_in_the_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = fake("failing_make.sh").refresh(dir.path()).unwrap_err();
+    let err = format!("{err:?}");
+    assert!(err.contains("Make build failed"), "{err}");
+    assert!(err.contains("boom: missing foo.h"), "{err}");
+    assert!(err.contains("Full output:"), "{err}");
+  }
+
+  #[test]
   fn missing_make_is_an_error() {
     let make = Make::new(PathBuf::from("/nonexistent/make"));
     let err = make.refresh(Path::new("/some/build")).unwrap_err();

@@ -86,9 +86,7 @@ impl Ninja {
     db: &Db,
   ) -> Result<()> {
     let only_generated = self.supports_inputs_query();
-    if only_generated {
-      advise("Building generated files (via ninja)");
-    } else {
+    if !only_generated {
       advise(
         "Generating build inputs requires a full rebuild (ninja version < \
          1.13)",

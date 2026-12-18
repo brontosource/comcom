@@ -291,6 +291,17 @@ mod tests {
   }
 
   #[test]
+  fn failing_bazel_stderr_is_in_the_error() {
+    let err = fake("failing_bazel.sh").workspace_root().unwrap_err();
+    let err = format!("{err:?}");
+    assert!(err.contains("`bazel info` failed"), "{err}");
+    assert!(err.contains("ERROR: fake bazel failure"), "{err}");
+    // Only stderr goes to the log; stdout is the command's data.
+    assert!(!err.contains("fake stdout data"), "{err}");
+    assert!(err.contains("Full output:"), "{err}");
+  }
+
+  #[test]
   fn existing_external_is_kept() {
     let t = tempfile::tempdir().unwrap();
     fs::create_dir(t.path().join("external")).unwrap();

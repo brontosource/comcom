@@ -48,6 +48,7 @@ rust_test(
     size = "small",
     crate = ":build_system",
     data = [
+        "bazel/testdata/failing_bazel.sh",
         "bazel/testdata/fake_bazel.sh",
         "cmake/generator/testdata/failing_make.sh",
         "cmake/generator/testdata/fake_make.sh",

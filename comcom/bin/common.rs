@@ -150,10 +150,10 @@ impl CommonArgs {
           // the link itself rather than writing through it.
           warn(&format!("Replaced symlink {shown} with a regular file"));
         }
-        format!("Wrote {} entries to {shown}", db.len())
+        format!("Wrote {} entries to {shown}", output::with_commas(db.len()))
       }
       WriteOutcome::Unchanged => {
-        format!("{shown} unchanged ({} entries)", db.len())
+        format!("{shown} unchanged ({} entries)", output::with_commas(db.len()))
       }
     };
     output::success(&message);
