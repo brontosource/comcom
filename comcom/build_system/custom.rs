@@ -26,6 +26,15 @@ impl BuildSystem for Custom {
     false
   }
 
+  fn summary(&self, _root: &Path) -> output::BuildSummary {
+    let mut subject = self.program.display().to_string();
+    for arg in &self.args {
+      subject.push(' ');
+      subject.push_str(arg);
+    }
+    output::BuildSummary { tool: "trace", subject }
+  }
+
   #[cfg(target_os = "linux")]
   fn generate(&self) -> Result<Db> {
     let (db, warnings) = self.snapshot()?;
@@ -78,6 +87,19 @@ mod tests {
     let t = tempfile::tempdir().unwrap();
     std::fs::write(t.path().join("build.sh"), "").unwrap();
     assert!(!Custom::exists_in(t.path()));
+  }
+
+  #[test]
+  fn summary_shows_the_command() {
+    let custom = Custom {
+      program: PathBuf::from("./build.sh"),
+      args: vec!["-j4".into(), "all".into()],
+    };
+    let summary = custom.summary(Path::new("."));
+    assert_eq!(
+      (summary.tool, summary.subject.as_str()),
+      ("trace", "./build.sh -j4 all")
+    );
   }
 
   #[cfg(not(target_os = "linux"))]

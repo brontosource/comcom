@@ -27,6 +27,13 @@ impl BuildSystem for Ninja {
     Ninja::has_build_file(root)
   }
 
+  fn summary(&self, root: &Path) -> output::BuildSummary {
+    output::BuildSummary {
+      tool: "ninja",
+      subject: crate::shown_path(&self.build_dir, root),
+    }
+  }
+
   fn generate(&self) -> Result<Db> {
     if !Ninja::has_build_file(&self.build_dir) {
       miette::bail!(
@@ -69,6 +76,23 @@ mod tests {
     assert!(!Ninja::exists_in(t.path()));
     fs::write(t.path().join("build.ninja"), "").unwrap();
     assert!(Ninja::exists_in(t.path()));
+  }
+
+  fn summary(build_dir: &str, root: &str) -> output::BuildSummary {
+    let ninja = Ninja {
+      ninja: PathBuf::from("ninja"),
+      build_dir: PathBuf::from(build_dir),
+      build_deps: false,
+    };
+    ninja.summary(Path::new(root))
+  }
+
+  #[test]
+  fn summary_shows_build_dir_relative_to_root() {
+    let h = summary("/src", "/src");
+    assert_eq!((h.tool, h.subject.as_str()), ("ninja", "."));
+    assert_eq!(summary("/src/out", "/src").subject, "out");
+    assert_eq!(summary("/elsewhere/out", "/src").subject, "/elsewhere/out");
   }
 
   fn command(file: &str, args: &[&str], output: Option<&str>) -> Entry {

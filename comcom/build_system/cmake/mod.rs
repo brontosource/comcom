@@ -34,6 +34,13 @@ impl BuildSystem for Cmake {
     root.join("CMakeLists.txt").is_file()
   }
 
+  fn summary(&self, root: &Path) -> output::BuildSummary {
+    output::BuildSummary {
+      tool: "cmake",
+      subject: crate::shown_path(&self.build_dir, root),
+    }
+  }
+
   fn generate(&self) -> Result<Db> {
     let generator = generator::from_cache(&self.cache)?;
     generator.refresh(&self.build_dir)?;
@@ -135,6 +142,39 @@ mod tests {
     assert!(!Cmake::exists_in(t.path()));
     fs::write(t.path().join("CMakeLists.txt"), "").unwrap();
     assert!(Cmake::exists_in(t.path()));
+  }
+
+  /// A `Cmake` for a build directory at `build_dir`, configured for the
+  /// source tree `home`.
+  fn configured(build_dir: &Path, home: &Path) -> Cmake {
+    fs::create_dir_all(build_dir).unwrap();
+    fs::write(
+      build_dir.join("CMakeCache.txt"),
+      format!("CMAKE_HOME_DIRECTORY:INTERNAL={}\n", home.display()),
+    )
+    .unwrap();
+    Cmake::new(build_dir.to_path_buf(), false).unwrap()
+  }
+
+  #[test]
+  fn summary_shows_build_dir_inside_root_relative() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().canonicalize().unwrap();
+    let summary = configured(&root.join("build"), &root).summary(&root);
+    assert_eq!(summary.tool, "cmake");
+    assert_eq!(summary.subject, "build");
+    let summary = configured(&root.join("out/debug"), &root).summary(&root);
+    assert_eq!(summary.subject, "out/debug");
+  }
+
+  #[test]
+  fn summary_shows_build_dir_outside_root_absolute() {
+    let t = tempfile::tempdir().unwrap();
+    let base = t.path().canonicalize().unwrap();
+    let root = base.join("src");
+    let build_dir = base.join("build");
+    let summary = configured(&build_dir, &root).summary(&root);
+    assert_eq!(summary.subject, build_dir.display().to_string());
   }
 
   #[test]

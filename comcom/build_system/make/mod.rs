@@ -25,6 +25,16 @@ impl BuildSystem for Make {
       .any(|name| root.join(name).is_file())
   }
 
+  /// `make` is always run with `-B`, to rebuild everything.
+  fn summary(&self, _root: &Path) -> output::BuildSummary {
+    let args =
+      std::iter::once("-B").chain(self.args.iter().map(String::as_str));
+    output::BuildSummary {
+      tool: "make",
+      subject: args.collect::<Vec<_>>().join(" "),
+    }
+  }
+
   #[cfg(target_os = "linux")]
   fn generate(&self) -> Result<Db> {
     let (db, warnings) = self.snapshot()?;
@@ -83,6 +93,18 @@ mod tests {
     let t = tempfile::tempdir().unwrap();
     std::fs::create_dir(t.path().join("Makefile")).unwrap();
     assert!(!Make::exists_in(t.path()));
+  }
+
+  #[test]
+  fn summary_shows_dash_b_and_the_arguments() {
+    let make = |args: &[&str]| Make {
+      make: PathBuf::from("make"),
+      args: args.iter().map(|a| a.to_string()).collect(),
+    };
+    let summary = make(&[]).summary(Path::new("."));
+    assert_eq!((summary.tool, summary.subject.as_str()), ("make", "-B"));
+    let summary = make(&["-j4", "V=1"]).summary(Path::new("."));
+    assert_eq!(summary.subject, "-B -j4 V=1");
   }
 
   #[cfg(not(target_os = "linux"))]
