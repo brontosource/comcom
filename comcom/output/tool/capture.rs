@@ -1,5 +1,5 @@
 //! Capturing a build tool's output: one pipe for stdout and stderr, read by a
-//! thread into a temp log file and a ring of the last lines.
+//! thread into a temp log file, a ring of the last lines, and the step's box.
 
 use std::fmt;
 use std::fs::File;
@@ -20,9 +20,11 @@ use miette::Report;
 use miette::WrapErr;
 use tempfile::NamedTempFile;
 
+use super::frame::render_box;
 use super::lines::LineBuffer;
 use super::Streams;
 use crate::progress::lock;
+use crate::progress::OutputBox;
 use crate::progress::Renderer;
 use crate::progress::Step;
 
@@ -30,6 +32,8 @@ use crate::progress::Step;
 const DRAIN_GRACE: Duration = Duration::from_millis(200);
 /// How many of the last lines a failure report carries.
 const TAIL_LINES: usize = 50;
+/// How many of the last lines the live box shows.
+const BOX_LINES: usize = 10;
 
 /// A tool step's captured output.
 pub(super) struct Capture {
@@ -39,6 +43,7 @@ pub(super) struct Capture {
   writer: Option<std::io::PipeWriter>,
   eof: mpsc::Receiver<()>,
   lines: Arc<Mutex<LineBuffer>>,
+  view: Arc<Mutex<Option<Box<dyn OutputBox>>>>,
 }
 
 impl Capture {
@@ -70,8 +75,16 @@ impl Capture {
 
     let start = format!("{message}... (log: {})", log_path.display());
     let step = Step::start(renderer, message, Some(&start));
+    let view = Arc::new(Mutex::new(step.add_box()));
     let lines = Arc::new(Mutex::new(LineBuffer::new(TAIL_LINES)));
-    let reading = Reading { log: log_file, lines: lines.clone() };
+    let reading = Reading {
+      log: log_file,
+      lines: lines.clone(),
+      view: view.clone(),
+      tool: tool.to_string(),
+      log_path: log_path.clone(),
+    };
+    reading.draw(&[]);
     let (tx, eof) = mpsc::channel();
     std::thread::Builder::new()
       .name(format!("comcom-{tool}-output"))
@@ -88,6 +101,7 @@ impl Capture {
       writer: Some(writer),
       eof,
       lines,
+      view,
     };
     Ok((step, capture))
   }
@@ -143,13 +157,16 @@ impl Capture {
     Report::new(ToolFailure { error, help })
   }
 
-  /// Closes comcom's end of the pipe and lets the reader drain what the tool
-  /// wrote. A background process may still hold the pipe open, so the reader
-  /// is given only a short grace period and is otherwise left running,
-  /// detached.
+  /// Closes comcom's end of the pipe, lets the reader drain what the tool
+  /// wrote, and removes the box. A background process may still hold the
+  /// pipe open, so the reader is given only a short grace period and is
+  /// otherwise left running, detached.
   fn close(&mut self) {
     if self.writer.take().is_some() {
       let _ = self.eof.recv_timeout(DRAIN_GRACE);
+    }
+    if let Some(view) = lock(&self.view).take() {
+      view.clear();
     }
   }
 }
@@ -167,6 +184,9 @@ impl Drop for Capture {
 struct Reading {
   log: File,
   lines: Arc<Mutex<LineBuffer>>,
+  view: Arc<Mutex<Option<Box<dyn OutputBox>>>>,
+  tool: String,
+  log_path: PathBuf,
 }
 
 impl Reading {
@@ -182,8 +202,22 @@ impl Reading {
       };
       // If the log can't be written proceed anyway. We still write to `lines`.
       let _ = self.log.write_all(&buf[..n]);
-      lock(&self.lines).push(&buf[..n]);
+      let shown = {
+        let mut lines = lock(&self.lines);
+        lines.push(&buf[..n]);
+        lines.last(BOX_LINES)
+      };
+      self.draw(&shown);
     }
+  }
+
+  /// Sets the box, if there is one, to show `lines`.
+  fn draw(&self, lines: &[String]) {
+    let view = lock(&self.view);
+    let Some(view) = view.as_ref() else {
+      return;
+    };
+    view.show(&render_box(&self.tool, &self.log_path, lines, view.width()));
   }
 }
 
