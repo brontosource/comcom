@@ -12,7 +12,11 @@ use miette::bail;
 use miette::Context;
 use miette::IntoDiagnostic;
 use miette::Result;
+use output::Streams;
+use output::ToolStep;
 
+use crate::run::run_build;
+use crate::run::tool_name;
 use crate::BuildSystem;
 
 mod action_graph;
@@ -52,7 +56,12 @@ impl BuildSystem for Bazel {
 
   fn generate(&self) -> Result<Db> {
     let root = self.workspace_root()?;
-    let db = Db::normalize(self.aquery()?.compile_commands(&root))?;
+    let commands = self.aquery()?.compile_commands(&root);
+    let step = output::step(format!(
+      "Normalizing {} commands",
+      output::with_commas(commands.len())
+    ));
+    let db = step.finish(Db::normalize(commands))?;
     link_external(&root)?;
     if self.build_deps {
       self.build_compilation_inputs()?;
@@ -63,9 +72,17 @@ impl BuildSystem for Bazel {
 
 impl Bazel {
   fn workspace_root(&self) -> Result<PathBuf> {
-    let out = output(self.command("info").arg("workspace"), "bazel info")?;
-    let root = String::from_utf8(out).into_diagnostic()?;
+    let step = self.start("Finding the workspace")?;
+    let out =
+      output(&step, self.command("info").arg("workspace"), "bazel info");
+    let root = step.finish(out)?;
+    let root = String::from_utf8(root).into_diagnostic()?;
     Ok(PathBuf::from(root.trim_end()))
+  }
+
+  /// Starts a step showing `message` for running Bazel.
+  fn start(&self, message: &str) -> Result<ToolStep> {
+    ToolStep::start(message, &tool_name(&self.bazel, "bazel"))
   }
 
   fn command(&self, subcommand: &str) -> Command {
@@ -75,12 +92,17 @@ impl Bazel {
   }
 
   fn aquery(&self) -> Result<ActionGraph> {
-    let mut cmd = self.command("aquery");
-    cmd
-      .arg(aquery_expression(&self.patterns))
-      .args(["--output=jsonproto", "--include_artifacts=false"])
-      .args(self.flags());
-    let out = output(&mut cmd, "bazel aquery")?;
+    let step = self.start("Querying compile actions (bazel aquery)")?;
+    let out = output(
+      &step,
+      self
+        .command("aquery")
+        .arg(aquery_expression(&self.patterns))
+        .args(["--output=jsonproto", "--include_artifacts=false"])
+        .args(self.flags()),
+      "bazel aquery",
+    );
+    let out = step.finish(out)?;
     serde_json::from_slice(&out)
       .into_diagnostic()
       .context("While parsing the output of `bazel aquery`")
@@ -88,24 +110,20 @@ impl Bazel {
 
   /// Builds the generated files (such as headers) the compiles need.
   fn build_compilation_inputs(&self) -> Result<()> {
-    let mut cmd = self.command("build");
+    let step = self.start("Building generated headers")?;
     // Despite the name of this flag value, it's tested upstream, widely relied
     // upon, and unlikely to change. Thanks, Hyrum!
-    cmd
-      .arg("--output_groups=compilation_prerequisites_INTERNAL_")
-      .args(self.flags())
-      .arg("--")
-      .args(&self.patterns)
-      // Keeps comcom's own stdout empty.
-      .stdout(std::io::stderr());
-    let status = cmd
-      .status()
-      .into_diagnostic()
-      .with_context(|| format!("Failed to run {}", self.bazel.display()))?;
-    if !status.success() {
-      bail!("Bazel build failed ({})", crate::exit::describe(status));
-    }
-    Ok(())
+    let r = run_build(
+      &step,
+      self
+        .command("build")
+        .arg("--output_groups=compilation_prerequisites_INTERNAL_")
+        .args(self.flags())
+        .arg("--")
+        .args(&self.patterns),
+      "Bazel",
+    );
+    step.finish(r)
   }
 
   /// Flags that make the commands visible to `aquery`, then the user's.
@@ -149,10 +167,14 @@ fn quote(pattern: &str) -> String {
   format!("\"{pattern}\"")
 }
 
-/// Runs `cmd`, with its stderr shown, and returns its stdout.
-fn output(cmd: &mut Command, name: &str) -> Result<Vec<u8>> {
+/// Runs `cmd`, with its stderr set up by `step`, and returns its stdout.
+/// The caller owns `cmd` and should drop it before finishing `step`.
+fn output(step: &ToolStep, cmd: &mut Command, name: &str) -> Result<Vec<u8>> {
+  step.attach(cmd, Streams::StderrOnly)?;
+  // `output` pipes only the streams not already set, so stderr stays as
+  // `step` set it up.
   let out = cmd
-    .stderr(Stdio::inherit())
+    .stdout(Stdio::piped())
     .output()
     .into_diagnostic()
     .with_context(|| {
@@ -250,6 +272,22 @@ mod tests {
       expression(&["-//a"]),
       "mnemonic('CppCompile', filter('^(//|@//)', deps(set())))"
     );
+  }
+
+  /// A `Bazel` running the fake `bazel` script `name` in testdata.
+  fn fake(name: &str) -> Bazel {
+    Bazel {
+      bazel: crate::testdata("bazel/testdata").join(name),
+      patterns: Vec::new(),
+      build_deps: false,
+      extra_args: Vec::new(),
+    }
+  }
+
+  #[test]
+  fn workspace_root_reads_stdout_only() {
+    let root = fake("fake_bazel.sh").workspace_root().unwrap();
+    assert_eq!(root, Path::new("/fake/workspace"));
   }
 
   #[test]
