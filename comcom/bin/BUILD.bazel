@@ -18,6 +18,7 @@ rust_binary(
         "common.rs",
         "main.rs",
         "make.rs",
+        "meson.rs",
         "ninja.rs",
         "trace.rs",
     ],

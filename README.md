@@ -47,6 +47,10 @@ The easiest way to use `comcom` is to run the command `comcom` with no arguments
 your project's root. The build system will be automatically detected and a
 `compile_commands.json` file will be written in the same directory.
 
+`comcom` detects Bazel, CMake, Make, Meson and Ninja projects. Name the build
+system to pick one yourself, e.g. `comcom meson <build-dir>`, which takes a
+configured Meson build directory wherever it is.
+
 For full usage information, run `comcom --help`.
 
 ## Why another tool?
