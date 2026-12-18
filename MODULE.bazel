@@ -26,6 +26,10 @@ register_toolchains(
 
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.spec(
+    package = "console",
+    version = "0.16",
+)
+crate.spec(
     features = ["fancy"],
     package = "miette",
     version = "7",
