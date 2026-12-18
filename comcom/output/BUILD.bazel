@@ -14,6 +14,7 @@ rust_library(
         "progress/mod.rs",
         "progress/quiet.rs",
         "progress/plain.rs",
+        "progress/terminal.rs",
         "tool/capture.rs",
         "tool/frame.rs",
         "tool/lines.rs",
@@ -21,6 +22,7 @@ rust_library(
     ],
     deps = [
         "@crates//:console",
+        "@crates//:indicatif",
         "@crates//:miette",
         "@crates//:serde",
         "@crates//:serde_json",
