@@ -210,6 +210,43 @@ pub(crate) fn find_program(name: &str) -> Option<Result<PathBuf>> {
   }
 }
 
+fn subdirs(dir: &Path) -> Vec<PathBuf> {
+  let Ok(read) = std::fs::read_dir(dir) else {
+    return Vec::new();
+  };
+  read
+    .filter_map(|e| e.ok())
+    .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+    .map(|e| e.path())
+    .filter(|p| p.is_dir())
+    .collect()
+}
+
+/// Non-hidden subdirectories of `root` and of `root/out`, sorted: where a
+/// project's build directories usually are.
+pub(crate) fn candidate_build_dirs(root: &Path) -> Vec<PathBuf> {
+  let mut all = subdirs(root);
+  all.extend(subdirs(&root.join("out")));
+  all.sort();
+  all
+}
+
+/// The `ninja` program: `explicit` if given, else $COMCOM_NINJA, else `ninja`
+/// or `ninja-build` (as some Linux distributions name it) from `$PATH`.
+pub(crate) fn find_ninja(explicit: Option<&Path>) -> Result<PathBuf> {
+  explicit
+    .map(|ninja| Ok(ninja.to_path_buf()))
+    .or_else(|| program_from_env("COMCOM_NINJA"))
+    .or_else(|| find_program("ninja"))
+    .or_else(|| find_program("ninja-build"))
+    .unwrap_or_else(|| {
+      Err(miette::miette!(
+        help = "Install Ninja, or pass its path with `--ninja`",
+        "Unable to find `ninja`"
+      ))
+    })
+}
+
 #[cfg(test)]
 mod tests {
   use std::fs;

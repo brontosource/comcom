@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::path::PathBuf;
 
 use build_system::ninja::Ninja;
@@ -6,8 +5,7 @@ use build_system::BuildSystem;
 use miette::Result;
 
 use crate::common::current_dir;
-use crate::common::find_program;
-use crate::common::program_from_env;
+use crate::common::find_ninja;
 use crate::common::CommonArgs;
 
 #[derive(clap::Args)]
@@ -38,22 +36,6 @@ impl Args {
       build_deps: self.common.build_deps,
     }))
   }
-}
-
-/// The `ninja` program: `explicit` if given, else $COMCOM_NINJA, else `ninja`
-/// or `ninja-build` (as some Linux distributions name it) from `$PATH`.
-fn find_ninja(explicit: Option<&Path>) -> Result<PathBuf> {
-  explicit
-    .map(|ninja| Ok(ninja.to_path_buf()))
-    .or_else(|| program_from_env("COMCOM_NINJA"))
-    .or_else(|| find_program("ninja"))
-    .or_else(|| find_program("ninja-build"))
-    .unwrap_or_else(|| {
-      Err(miette::miette!(
-        help = "Install Ninja, or pass its path with `--ninja`",
-        "Unable to find `ninja`"
-      ))
-    })
 }
 
 #[cfg(test)]

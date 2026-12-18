@@ -10,6 +10,7 @@ use miette::Context;
 use miette::IntoDiagnostic;
 use miette::Result;
 
+use crate::common::candidate_build_dirs;
 use crate::common::current_dir;
 use crate::common::CommonArgs;
 
@@ -47,26 +48,6 @@ fn source_dir(build_dir: &Path) -> Result<PathBuf> {
     .with_context(|| format!("resolving source directory {}", source.display()))
 }
 
-fn subdirs(dir: &Path) -> Vec<PathBuf> {
-  let Ok(read) = std::fs::read_dir(dir) else {
-    return Vec::new();
-  };
-  read
-    .filter_map(|e| e.ok())
-    .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-    .map(|e| e.path())
-    .filter(|p| p.is_dir())
-    .collect()
-}
-
-/// Non-hidden subdirectories of `root` and of `root/out`, sorted.
-fn candidates(root: &Path) -> Vec<PathBuf> {
-  let mut all = subdirs(root);
-  all.extend(subdirs(&root.join("out")));
-  all.sort();
-  all
-}
-
 /// The CMake build directory to use: `explicit` (relative to `root`) if given,
 /// else the one configured build directory for the source tree `root`.
 fn find_build_dir(root: &Path, explicit: Option<&Path>) -> Result<PathBuf> {
@@ -84,7 +65,7 @@ fn find_build_dir(root: &Path, explicit: Option<&Path>) -> Result<PathBuf> {
     .canonicalize()
     .into_diagnostic()
     .with_context(|| format!("resolving {}", root.display()))?;
-  let mut found: Vec<PathBuf> = candidates(root)
+  let mut found: Vec<PathBuf> = candidate_build_dirs(root)
     .into_iter()
     .filter(|c| source_dir(c).is_ok_and(|s| s == want))
     .collect();
